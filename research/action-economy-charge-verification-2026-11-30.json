@@ -1,0 +1,75 @@
+{
+  "schema": "foundry-creature-ai/verification@1",
+  "version": "0.55.3",
+  "date": "2026-11-30",
+  "feature": "Action-economy, Charge movement, and same-turn engagement stability",
+  "observedFailure": {
+    "world": "arena",
+    "combatId": "yEcyDyEvYwFJn9wH",
+    "reportVersion": "0.55.2",
+    "decisionMessages": 206,
+    "endTurnsWithOrdinaryActionsRemaining": 7,
+    "ordinaryActionsDiscarded": 10,
+    "chargeChoices": 37,
+    "shortChargeChoices": 14,
+    "legitimateReachStops": 8,
+    "avoidableShortChargeStops": 6,
+    "effect": "Creatures could end turns while useful ordinary actions remained, Charge could select an arbitrary short Stride despite a full-progress route, and recomputed team assignments could make an ogre change engagement targets during one turn."
+  },
+  "audit": {
+    "javelinFinding": "No ammunition bug was found. Every ranged javelin Strike used the javelin strike item; four were preceded by Draw Javelin in the same turn and the final throw used a javelin drawn as the previous turn's third action. Thrown javelins were consumed rather than silently retrieved.",
+    "constrainedMovement": "The one constrained movement report continued the turn as intended.",
+    "victory": "Combat victory was recognized after the final opposing combatant was defeated."
+  },
+  "rootCause": "End Turn received a positive state-retention value despite remaining actions; Charge admitted every near-progress movement candidate rather than preferring the full-cost frontier; and engagement assignment was allowed to change whenever the shared team board was recomputed after an action.",
+  "implemented": {
+    "endTurn": "End Turn now pays a penalty for each unused ordinary action and remains a fallback behind any productive positive-value action.",
+    "charge": "Charge keeps full-cost movement candidates plus shorter candidates that actually enter the committed melee target's reach.",
+    "engagement": "A living engagement target is held for the rest of the current turn, while a missing target can be replaced immediately and a new turn can adopt an updated team assignment.",
+    "simulationParity": "The combat lab records a stable turn key in planner memory so target commitment follows the same policy as Foundry.",
+    "diagnostics": "The avoidable range-penalty finding no longer recommends closing and attacking when only one action remains and that sequence is unaffordable."
+  },
+  "commands": [
+    {
+      "command": "node --test test/tactical-behaviors.test.mjs test/hierarchical-planner.test.mjs",
+      "result": "pass",
+      "tests": 27
+    },
+    {
+      "command": "npm run test:combat",
+      "result": "pass",
+      "tests": 15
+    },
+    {
+      "command": "npm test",
+      "result": "pass",
+      "tests": 1308,
+      "workers": 11,
+      "seconds": 32.3
+    }
+  ],
+  "build": {
+    "packages": 5,
+    "sourceModules": 226,
+    "archive": "releases/pf2e-tactical-suite-0.55.3.zip",
+    "archiveBytes": 940107,
+    "archiveSha256": "8C77F8522192FE4DAC7509614B045ECBBFB43F878123BE8411E319CC0520BC8A"
+  },
+  "installation": {
+    "dataPath": "C:/Users/Roman/AppData/Local/FoundryVTT/Data/modules",
+    "packages": 5,
+    "installedVersion": "0.55.3",
+    "installedFiles": 315,
+    "installedSourceHashesMatchBuild": true,
+    "liveWorld": "Arena",
+    "foundryVersion": "14.370",
+    "systemVersion": "8.7.1",
+    "clientReloadedInPlace": true,
+    "serverProcessRetained": true,
+    "mcpConnectedAfterReload": true
+  },
+  "liveVerification": {
+    "scope": "Installation and client reload only",
+    "note": "A fresh combat was not started automatically; the behavioral corrections are covered by focused planner tests and the deterministic combat-lab suite."
+  }
+}

@@ -40,7 +40,19 @@ tacticalBehaviors.registerComponent({id:'charge-run',label:'Commit to a rapid ap
     // A charge is a commitment, rather than another name for any approach.
     // Retain near-maximal advances so a Step or short sidestep cannot beat a
     // full Stride merely because both lead to an attack on a later turn.
-    return available.filter(move=>state.nearestEnemy-move.nearestEnemy>=Math.max(1,maximumProgress-1)).sort((a,b)=>
+    const progressFrontier=available.filter(move=>state.nearestEnemy-move.nearestEnemy>=Math.max(1,maximumProgress-1));
+    const maximumFrontierCost=Math.max(...progressFrontier.map(move=>move.cost));
+    // A random variation roll must not turn a charge into a shortened Stride.
+    // Use the full reachable movement budget on the useful-progress frontier,
+    // unless the shorter route already enters melee reach against the committed
+    // target. This still permits a short final leg and obstacle-constrained
+    // routes while excluding arbitrary 15- or 20-foot stops on an open lane.
+    const committed=progressFrontier.filter(move=>{
+      const target=targetId?move.targets?.[targetId]:null;
+      const meleeReady=Boolean(target&&state.strikes?.some(strike=>!strike.ranged&&target.strikes?.[strike.id]?.usable));
+      return meleeReady||move.cost>=maximumFrontierCost-0.01;
+    });
+    return committed.sort((a,b)=>
       (b.nearestEnemy-a.nearestEnemy)||(a.terrainRisk??0)-(b.terrainRisk??0)||(a.reactionRisk??0)-(b.reactionRisk??0)).slice(0,12).map(move=>{
       const progress=state.nearestEnemy-move.nearestEnemy,risk=(move.reactionRisk??0)+(move.terrainRisk??0);
       const target=targetId?move.targets?.[targetId]:null;
@@ -123,8 +135,13 @@ function objective(id,context,state,previous){
   if(id==='aerial-hunt')return {kind:'aerial-hunt',phase:state.flight.hunt.phase,label:state.flight.hunt.reason,preferredElevation:state.flight.hunt.preferredElevation};
   const choices=[...state.enemies].sort((a,b)=>(a.distance-(a.alliesInReach??0)*2)-(b.distance-(b.alliesInReach??0)*2)||a.id.localeCompare(b.id));
   const assigned=state.enemies.find(enemy=>enemy.id===state.battlefield?.assignment?.targetId);
-  const prior=assigned??state.enemies.find(enemy=>enemy.id===previous?.goal?.targetId);
-  const target=prior&&prior.distance<=(choices[0]?.distance??0)+10?prior:choices[0];
+  const previousTarget=state.enemies.find(enemy=>enemy.id===previous?.goal?.targetId);
+  // Team coordination may be recomputed after each action, but a living target
+  // selected earlier in this turn remains the engagement target. Reassignment
+  // starts on the next turn, or immediately when that target disappears.
+  const sameTurnTarget=previous?.turn===state.turn?previousTarget:null;
+  const prior=assigned??previousTarget;
+  const target=sameTurnTarget??(prior&&prior.distance<=(choices[0]?.distance??0)+10?prior:choices[0]);
   if(id==='avoiding')return {kind:'withdraw',label:'Break firing lines and create distance from known threats',fromIds:state.enemies.map(enemy=>enemy.id),
     desiredDistance:Math.max(30,...state.enemies.map(enemy=>enemy.tactics?.role==='ranged'?(enemy.tactics.rangeIncrement??60)*2+5:
       (enemy.tactics?.reach??5)+(enemy.tactics?.speed??25)+5))};

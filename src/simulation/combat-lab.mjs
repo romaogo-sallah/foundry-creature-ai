@@ -159,7 +159,8 @@ export class CombatLab {
       return {strikeId:strike.id,actionCost:strike.reload,ammunition:strike.ammunition,available:true,provokes:true,nextAttackValue};
     });
     const retreatMoves=moves.filter(move=>move.nearestEnemy>movement.nearestEnemy),escapeDirections=new Set(retreatMoves.map(move=>`${Math.sign(move.x-actor.position.x)},${Math.sign(move.y-actor.position.y)}`));
-    const state={actionsRemaining:turn.actionsRemaining,bonusMovementActions:0,attacksMade:turn.attacksMade,decisionVariation:actor.decisionVariation,teamBoard,
+    const turnKey=`${this.scenario.id}:${turn.round}:${actor.id}`;
+    const state={turn:turnKey,actionsRemaining:turn.actionsRemaining,bonusMovementActions:0,attacksMade:turn.attacksMade,decisionVariation:actor.decisionVariation,teamBoard,
       nearestEnemy:movement.nearestEnemy,visited:[...turn.visited],moves,strikes:actor.strikes.map(strike=>({id:strike.id,name:strike.name??strike.id,
         bonus:strike.bonus,damage:strike.damage,mapPenalties:strike.mapPenalties,precisionDamage:strike.precisionDamage,ranged:Boolean(strike.rangeIncrement),
         rangeAversion:strike.rangeAversion??0,available:!strike.reload||strike.loaded&&strike.ammunition>0})),reloads,enemies,allies:this.allies(actor).map(ally=>({id:ally.id})),
@@ -249,7 +250,8 @@ export class CombatLab {
           if(!choice){turn.decisions.push(this.#decisionRecord(actor,state,decision,{summary:'no legal decision'},turn.actionsRemaining,turn.actionsRemaining));break;}
           const before=turn.actionsRemaining,effect=this.#execute(actor,choice,turn);if(!effect.invalid){turn.actionsRemaining-=choice.actionCost??0;this.report.metrics.actions+=choice.actionCost??0;}
           const record=this.#decisionRecord(actor,state,decision,effect,before,turn.actionsRemaining);turn.decisions.push(record);
-          actor.memory.previous=record.plan?{planId:record.plan.id,goal:clone(record.plan.goal),battlefield:{activeScenarios:clone(state.tactical?.activeScenarios??[])}}:actor.memory.previous;
+          actor.memory.previous=record.plan?{turn:state.turn,planId:record.plan.id,goal:clone(record.plan.goal),
+            battlefield:{activeScenarios:clone(state.tactical?.activeScenarios??[])}}:actor.memory.previous;
           actor.memory.teamBoard=clone(state.teamBoard);
           if(effect.damage||effect.destination)roundProgress++;if(effect.endTurn||effect.invalid||effect.unsupported)break;
         }
@@ -272,9 +274,10 @@ export class CombatLab {
       if(decision.chosen?.kind==='endTurn'&&decision.actionsBefore>0&&decision.plan?.id!=='hiding'&&
         this.enemies(this.actors.find(actor=>actor.id===decision.actorId)).length)
         this.report.findings.push({severity:'warning',code:'early-end',round:decision.round,actorId:decision.actorId,message:`${decision.actorId} ended with ${decision.actionsBefore} actions.`});
-      if(decision.chosen?.kind==='strike'&&decision.effect.rangePenalty>0&&decision.chosen.terms.some(term=>String(term.label).includes('Close or use melee')))
+      if(decision.chosen?.kind==='strike'&&decision.actionsBefore>1&&decision.effect.rangePenalty>0&&
+        decision.chosen.terms.some(term=>String(term.label).includes('Close or use melee')))
         this.report.findings.push({severity:'warning',code:'avoidable-range-penalty',round:decision.round,actorId:decision.actorId,
-          message:`${decision.actorId} fired with -${decision.effect.rangePenalty} despite a documented closing option.`});
+          message:`${decision.actorId} fired with -${decision.effect.rangePenalty} despite enough actions for a documented closing option.`});
       if(decision.effect.invalid)this.report.findings.push({severity:'error',code:'invalid-execution',round:decision.round,actorId:decision.actorId,message:decision.effect.summary});
       if(decision.effect.hazardDamage)this.report.findings.push({severity:'warning',code:'hazard-entry',round:decision.round,actorId:decision.actorId,
         message:`${decision.actorId} accepted ${decision.effect.hazardDamage} hazard damage while moving.`});

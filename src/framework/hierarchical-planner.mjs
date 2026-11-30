@@ -104,9 +104,13 @@ export function classifyCandidate(candidate,state,selection){
 }
 
 function hierarchyTerms(candidate,state,selection,analysis){
-  if(candidate.kind==='endTurn'&&['hiding','lay-low','avoiding'].includes(selection.planId)){
-    const retained=selection.planId==='hiding'?(state.behavior?.context?.hiddenBelief?3:0):0.25;
-    return retained?[{label:`Retain the ${selection.label.toLowerCase()} end-state instead of abandoning it`,contribution:retained}]:[];
+  if(candidate.kind==='endTurn'){
+    // Ending the turn is a fallback, not a positive tactical action. A good
+    // position remains represented by the low cost of holding it; it must not
+    // elevate End Turn into the same priority layer as Reload, Hide, movement,
+    // or an attack while ordinary actions remain.
+    const unused=Math.max(0,Number(state.actionsRemaining??0));
+    return unused?[{label:`Leave ${unused} ordinary action${unused===1?'':'s'} unused`,contribution:-0.05*unused}]:[];
   }
   if(!Number.isFinite(candidate.assessment?.value)||candidate.assessment.value<0||candidate.assessment.value>=5000||
     ['stand','escape','retch','seek','endTurn'].includes(candidate.kind))return [];

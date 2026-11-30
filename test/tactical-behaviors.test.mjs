@@ -56,6 +56,20 @@ test('charge commits a melee-primary actor to a full approach instead of a Step 
     result.diagnostics.tactic.planningTrace.nodes.some(node=>node.id==='battlefield-assessment'));
 });
 
+test('charge variation excludes shortened open-lane Strides unless the short leg reaches melee',()=>{
+  const s=state({meleePrimary:true,ranged:false,melee:true,immediateAttack:false,rangedAttackAvailable:false,
+    bestRangePenalty:0,canCloseRange:false,rangedAttackValue:0,meleeAttackValue:0});
+  s.nearestEnemy=12;s.strikes=[{id:'club',ranged:false}];s.enemies[0].distance=60;
+  const move=(x,cost,nearest,usable=false)=>({x,y:1,kind:'stride',cost,path:[{x,y:1}],nearestEnemy:nearest,
+    targets:{fighter:{distance:nearest*5,strikes:{club:{usable}}}}});
+  s.moves=[move(4,15,9),move(5,20,8),move(6,25,7)];
+  const candidates=system.portfolio(s,[action('end','endTurn',0,0)]).candidates.filter(candidate=>candidate.id.startsWith('charge:'));
+  assert.deepEqual(candidates.map(candidate=>candidate.assessment.distanceMoved),[5]);
+  s.moves=[move(4,15,1,true),move(6,25,7)];delete s.battlefield;
+  const reaching=system.portfolio(s,[action('end','endTurn',0,0)]).candidates.filter(candidate=>candidate.id.startsWith('charge:'));
+  assert.ok(reaching.some(candidate=>candidate.assessment.distanceMoved===3));
+});
+
 test('configured backup and desperate plans are tried only when an earlier tactic has no useful action',()=>{
   const custom=new BehaviorSystem().registerComponent({id:'signal',label:'Signal',kind:'policy',candidates:(_state,selection)=>
     selection.planId==='backup'?[action('signal','signal',2)]:[]})
@@ -84,6 +98,26 @@ test('a viable goal retains its target and retargets when that opponent disappea
   assert.equal(system.select(s).goal.targetId,'magus');
   s.enemies=s.enemies.filter(enemy=>enemy.id!=='magus');
   assert.equal(system.select(s).goal.targetId,'fighter');
+});
+
+test('a committed engagement target survives team-board recomputation within the same turn',()=>{
+  const s=state();s.turn='combat:4:ogre';s.self.id='ogre';
+  s.enemies.push({id:'magus',name:'Magus',distance:40});
+  s.behavior.previous={turn:s.turn,planId:'aggressive',goal:{targetId:'magus'}};
+  s.teamBoard={schema:'foundry-creature-ai/team-board@1',subjectId:'ogre',revision:'next-action',activeScenarios:[],
+    subjectAssignment:{actorId:'ogre',targetId:'fighter',preferredPlans:['aggressive'],fallbackPlans:[]}};
+  assert.equal(system.select(s).goal.targetId,'magus');
+  s.turn='combat:5:ogre';delete s.battlefield;
+  assert.equal(system.select(s).goal.targetId,'fighter');
+});
+
+test('End Turn remains a fallback while a useful ordinary action is available',()=>{
+  const s=state({caster:true,immediateAttack:false,hiddenBelief:true});
+  const result=system.decide(s,[action('reload','reload',0.2),action('end','endTurn',0,0)]);
+  assert.equal(result.chosen.id,'reload');
+  const held=result.ranked.find(entry=>entry.candidate.id==='end');
+  assert.equal(held.layer,1);assert.ok(Math.abs(held.utility+0.15)<1e-10);
+  assert.match(held.terms.at(-1).label,/3 ordinary actions unused/);
 });
 
 test('plan selection activates different policy components while retaining essential abilities',()=>{

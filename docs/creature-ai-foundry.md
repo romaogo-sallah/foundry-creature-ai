@@ -1,4 +1,6 @@
-# Foundry Creature AI — version 0.55.2
+# Foundry Creature AI — version 0.55.3
+
+**Version 0.55.3:** keeps End Turn as an action-economy fallback, removes shortened open-lane Strides from Charge variation, and commits an actor to its living engagement target for the rest of the current turn. The [Arena combat audit](battle-analysis-2026-11-27.md) records the underlying live decisions and verifies ogre javelin preparation.
 
 **Version 0.55.2:** recovers a full-auto creature when PF2e advances combat but its start-turn hook is missed, including when a client reloads during an already active turn. The post-effects combat-turn signal and ready-time check start the creature only when the active turn has no ledger and no run in progress, so normal starts, intentional pauses and completed turns are not replayed.
 
