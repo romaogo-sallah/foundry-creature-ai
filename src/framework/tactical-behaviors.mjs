@@ -2,7 +2,7 @@ import { BehaviorSystem, chooseBehaviorAction } from './behavior-system.mjs';
 import { recoveryCandidates } from './recovery.mjs';
 import { seekCandidates } from './perception.mjs';
 import { preparedStrikeCandidates } from './strike-capability.mjs';
-import {withdrawalCandidates} from './withdrawal.mjs';
+import {withdrawalCandidates,battlefieldExitCandidates} from './withdrawal.mjs';
 import {scenarioBonus} from './caster-scenarios.mjs';
 
 const movement = candidate => candidate.assessment?.movement;
@@ -15,12 +15,13 @@ for (const [id,label,actionKinds,core] of [
   ['stealth','Stealth',['hide','sneak']],['equipment','Equipment',['reload','regrip','drawMelee','drawJavelin','drawRefuse','drawSword','stow','stowSword','gripBow']],
   ['leadership','Leadership',['bellow']],['pack','Pack coordination',[]],
   ['flight','Flight',['fly']],['diving','Dive attacks',['eagleDive']],
-  ['volleys','Ranged volleys',['spikeVolley']],
+  ['volleys','Ranged volleys',['spikeVolley']],['battlefield-exit','Battlefield exit',['escapeBattlefield']],
 ]) tacticalBehaviors.registerComponent({id,label,actionKinds,core,kind:'ability',
   ...(id==='recovery'?{candidates:state=>[{id:'end',kind:'endTurn',legal:true,actionCost:0,assessment:{value:0}},
     ...state.actionsRemaining>0&&!state.self.unable&&!state.retreatComplete&&(state.self.prone||state.escapes?.length||state.sickenedRecovery?.available)?recoveryCandidates(state,{canStrike:state.enemies.some(enemy=>enemy.inReach||Object.values(enemy.strikes??{}).some(position=>position.usable))}):[]]}:{}),
   ...(id==='perception'?{candidates:seekCandidates}:{}),
   ...(id==='strikes'?{candidates:preparedStrikeCandidates}:{}),
+  ...(id==='battlefield-exit'?{candidates:battlefieldExitCandidates}:{}),
   ...(id==='stealth'?{candidates:(state,selection)=>['hiding','lay-low','defensive','avoiding','kiting','aerial-disengage'].includes(selection.planId)?
     [...state.sharedBehaviors?.hideCandidates??[],...state.sharedBehaviors?.sneakCandidates??[]]:[]}: {})});
 
@@ -217,7 +218,7 @@ export const defaultBehaviorConfiguration = profileId => ({
     ...(profileId==='manticore-quill'?['volleys']:[]),
     ...(['goblin-pyro','dero-magister','spellcaster','generic'].includes(profileId)?['spellcasting']:[]),...(['ogre-boss','generic'].includes(profileId)?['leadership']:[]),
     ...['wolf','kobold-scout'].includes(profileId)?['pack']:[],
-    'pressure','advance','charge-run','kite-retreat','effective-range','protection','distance','surround','assist','withdraw',
+    'pressure','advance','charge-run','kite-retreat','effective-range','protection','distance','surround','assist','withdraw','battlefield-exit',
     ...['goblin-pyro','dero-magister','spellcaster','generic'].includes(profileId)?['spell-control','spell-damage','spell-drain','spell-support']:[]],
   plans:['aggressive','ranged','defensive','avoiding','hiding','lay-low','charge','kiting','swarming','supporting','desperate',
     ...['goblin-pyro','dero-magister','spellcaster','generic'].includes(profileId)?['spell-control','spell-damage','spell-drain','spell-support']:[]],

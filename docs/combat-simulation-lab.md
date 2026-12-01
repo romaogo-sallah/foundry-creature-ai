@@ -41,6 +41,7 @@ Scenarios live in `src/simulation/scenarios.mjs`. Their map uses one character p
 - `?` is an obscuring square. A targeting ray through it applies a DC 5 concealment flat check.
 - `~` is difficult terrain.
 - `^` is hazardous terrain.
+- `>` is a battlefield exit. A retreating creature routes to it and, while standing there, can spend 1 action to leave the encounter.
 - `.` is an open square.
 - Any other character is an actor marker referenced by `marker`.
 
@@ -49,6 +50,8 @@ Actors declare team, HP, AC, Speed, reach, and one or more melee or ranged Strik
 Actors can declare `role: "melee"` or `role: "ranged"` to identify their primary doctrine when they carry a backup weapon of the other type. A ranged scout carrying a shortsword consequently remains a ranged unit until the situation makes its backup necessary; a melee bruiser carrying javelins can Charge instead of treating a remote throw as its primary plan.
 
 The virtual adapter derives legal movement destinations, PF2e alternating-diagonal costs, line of sight, cover, range increments, MAP, threat exposure, and hazard cost. Allies can be crossed but cannot share a destination; enemies and walls block movement; defeated actors no longer occupy a square.
+
+Battlefield exits are explicit tactical goals rather than implicit map edges. The Avoiding plan continues toward a reachable `>` even after ordinary weapon exposure becomes safe. Once the actor occupies that square, **Escape battlefield** costs 1 action, removes it from the active encounter, and records it as escaped rather than killed. This models an actual withdrawal route and lets simulations distinguish survival by retreat from defeat.
 
 The saved `simulations/ogres-vs-kobolds.json` fixture starts two ogres and two kobold scouts 24 squares apart. It contains six cover features and two obscuring features, each no larger than two squares. Run its text report with `npm run simulate -- simulations/ogres-vs-kobolds.json --print`.
 

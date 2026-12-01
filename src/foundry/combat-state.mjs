@@ -6,6 +6,8 @@ import {movingMist,escapingMist,pendingMistEscape,vampireState} from './vampire-
 export function incapacitationReason(token, combat = game.combat) {
   const actor = token?.actor;
   if (!actor) return null;
+  const escaped=token.document?.getFlag?.('foundry-creature-ai','escapedBattlefield');
+  if(escaped&&escaped.combatId===combat?.id)return 'escaped battlefield';
   if(vampireState(actor).destroyed)return 'destroyed';
   if(pendingMistEscape(actor))return null;
   if(movingMist(actor))return null;
@@ -24,6 +26,8 @@ export function incapacitationReason(token, combat = game.combat) {
 export function occupiesMovementSpace(token, combat = game.combat) {
   const actor=token?.actor;
   if(!actor?.isOfType?.('creature'))return true;
+  const escaped=token.document?.getFlag?.('foundry-creature-ai','escapedBattlefield');
+  if(escaped&&escaped.combatId===combat?.id)return false;
   if(actor.isDead||actor.hasCondition('dead')||actor.hitPoints?.value<=0)return false;
   const combatant=Array.from(combat?.combatants??[]).find(c=>c.tokenId===token.id&&
     combatantSceneId(c,combat)===token.document.parent.id);

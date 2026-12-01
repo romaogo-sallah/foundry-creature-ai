@@ -1,4 +1,4 @@
-# PF2e Tactical Rules suite — 0.55.3
+# PF2e Tactical Rules suite — 0.55.4
 
 The release contains five Foundry modules. Manual rules remain available with Creature AI disabled. All packages use one shared reaction barrier and one contextual Check.roll wrapper, and every source module has exactly one installed owner.
 
@@ -34,7 +34,7 @@ Existing `foundry-creature-ai` document flags remain intact. Core registers that
 
 ## Flight and movement
 
-Step, Sneak, [manual Ramp / stairs behaviors](ramps.md), [Water volumes](water-zones.md) and Fly costs are installed by Movement. Native Region behavior forms configure ramp elevations, slopes, pit drops and water depth. Water uses PF2e's prepared Swim Speed and Foundry's native Swim action for horizontal and vertical movement. The native ruler, actual movement, AI path validation and worker estimates use the same pure vertical-cost function for flight:
+Step, Sneak, [manual Ramp / stairs behaviors](ramps.md), [Water volumes](water-zones.md), [Battlefield exits](battlefield-exits.md) and Fly costs are installed by Movement. Native Region behavior forms configure ramp elevations, slopes, pit drops, water depth and encounter exits. A creature standing in an enabled exit can spend 1 action to leave combat; retreating AI routes toward reachable exits. Water uses PF2e's prepared Swim Speed and Foundry's native Swim action for horizontal and vertical movement. The native ruler, actual movement, AI path validation and worker estimates use the same pure vertical-cost function for flight:
 
 | Grid step | Cost |
 | --- | --- |

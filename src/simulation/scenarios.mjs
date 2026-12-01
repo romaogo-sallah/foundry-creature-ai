@@ -21,6 +21,15 @@ export const combatLabScenarios=[
       {id:'attacker',marker:'A',glyph:'A',team:'red',hp:40,ac:18,speed:25,reach:5,strikes:[{id:'blade',name:'Blade',bonus:12,damage:9}]},
       {id:'opponent',marker:'Z',glyph:'Z',team:'blue',hp:35,ac:18,speed:20,reach:5,strikes:[{id:'blade',name:'Blade',bonus:10,damage:7}]},
     ],expect:{winner:'red',actorDefeated:['opponent'],requireActions:['stride','strike'],forbidFindings:['hazard-entry','no-progress-round','two-cell-cycle']}},
+  {id:'wounded-retreats-through-exit',name:'Wounded creature uses a battlefield exit',seed:31,maxRounds:3,
+    description:'A critically wounded combatant follows the reachable exit field, enters the exit, and spends one action to leave instead of merely holding at a safe distance.',
+    map:['############','#>..R.....E#','#..........#','############'],
+    actors:[
+      {id:'retreater',marker:'R',glyph:'R',team:'red',hp:5,maxHp:40,ac:18,speed:25,reach:5,
+        strikes:[{id:'blade',name:'Blade',bonus:11,damage:8}]},
+      {id:'enemy',marker:'E',glyph:'E',team:'blue',hp:40,ac:18,speed:25,reach:5,
+        strikes:[{id:'blade',name:'Blade',bonus:11,damage:8}]},
+    ],expect:{winner:'blue',actorEscaped:['retreater'],requireActions:['stride','escapeBattlefield'],forbidFindings:['early-end','no-progress-round','two-cell-cycle']}},
 ];
 
 export const scenarioById=id=>combatLabScenarios.find(scenario=>scenario.id===id);

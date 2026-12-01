@@ -1,4 +1,6 @@
-# Foundry Creature AI — version 0.55.3
+# Foundry Creature AI — version 0.55.4
+
+**Version 0.55.4:** adds explicit Battlefield exit Regions. Avoiding and broken-morale actors route toward reachable exits, then spend 1 action to leave combat; escaped creatures remain distinct from slain creatures. Manual play receives Region and Token controls, and the combat lab uses `>` exit cells.
 
 **Version 0.55.3:** keeps End Turn as an action-economy fallback, removes shortened open-lane Strides from Charge variation, and commits an actor to its living engagement target for the rest of the current turn. The [Arena combat audit](battle-analysis-2026-11-27.md) records the underlying live decisions and verifies ogre javelin preparation.
 

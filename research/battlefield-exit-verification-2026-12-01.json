@@ -1,0 +1,41 @@
+{
+  "feature": "Battlefield exit Regions and AI retreat routing",
+  "version": "0.55.4",
+  "verifiedAt": "2026-12-01",
+  "automated": {
+    "command": "npm test",
+    "files": 108,
+    "workers": 11,
+    "tests": 1314,
+    "passed": 1314,
+    "failed": 0,
+    "combatLabScenario": "wounded-retreats-through-exit",
+    "combatLabDecisions": 2,
+    "combatLabFindings": 0,
+    "combatLabWinner": "blue"
+  },
+  "foundry": {
+    "generation": "14.370",
+    "system": "pf2e 8.7.1",
+    "world": "arena",
+    "scene": {
+      "id": "jn5GR4rgVzm7iEoY",
+      "name": "Valley",
+      "setupMarker": "valley-battlefield-exits-2026-11-30",
+      "exitsCreated": 3,
+      "exits": [
+        "Battlefield Exit — North Trail",
+        "Battlefield Exit — West Approach",
+        "Battlefield Exit — East Road"
+      ]
+    },
+    "suiteInstalled": "0.55.4",
+    "inPlaceReload": true,
+    "persistedAfterReload": true
+  },
+  "release": {
+    "archive": "releases/pf2e-tactical-suite-0.55.4.zip",
+    "bytes": 949227,
+    "sha256": "81c4ec334613505b94bc34868490e4c3e23c516696464aba8ed0913d51eef219"
+  }
+}

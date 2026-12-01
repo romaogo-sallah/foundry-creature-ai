@@ -36,6 +36,7 @@ import { concealmentCheck, concealmentDC } from './environment-rolls.mjs';
 import { executeSeek, seekScope } from './npc-perception.mjs';
 import { detectionFor } from './stealth-awareness.mjs';
 import { hazardousAt, terrainRiskForPath, beginTerrainAction, endTerrainAction } from './hazardous-terrain.mjs';
+import {battlefieldExitAt,battlefieldExitZones} from './battlefield-exit-geometry.mjs';
 
 import {MODULE_ID,MANAGED_OPTION,MANAGED_TRIP_OPTION,SKIP_RULE_AUTOMATION,rollEvent,escapeHTML} from './rules-context.mjs';
 export {MODULE_ID,MANAGED_OPTION,MANAGED_TRIP_OPTION,SKIP_RULE_AUTOMATION,rollEvent,escapeHTML};
@@ -354,6 +355,8 @@ export class PF2eCreatureAdapter {
       knockdown: Boolean(knockdown), knockdownCost: 1, remaster,
     };
     const moves = [];
+    const exitZones=battlefieldExitZones(this.token.document.parent),standingExit=battlefieldExitAt(this.token.document,this.actualWaypoint());
+    const battlefieldExit={available:exitZones.length>0,inside:Boolean(standingExit),zoneId:standingExit?.id??null,distance:null};
     let nearestEnemy, retreatDistance;
     let retreatComplete = this.token.document.getFlag(MODULE_ID, 'retreated')?.combatId === game.combat.id && morale.enabled;
     const speed = this.planningSpeed();
@@ -408,7 +411,23 @@ export class PF2eCreatureAdapter {
       const approach=await (workBudget?approachNavigationAsync:approachNavigation)(this,{targets:movementGoals,awareness,origin,reachable:cells,canEnter,canStop,reachSquares:self.reachSquares},workBudget);
       nearestEnemy=approach.nearestEnemy;
       let exitDistances;
-      if (morale.broken) {
+      if(exitZones.length){
+        const rect=canvas.dimensions.sceneRect,size=canvas.grid.size;
+        const first=this.cell({x:rect.x+size/2,y:rect.y+size/2});
+        const last=this.cell({x:rect.x+rect.width-size*this.token.document.width+size/2,
+          y:rect.y+rect.height-size*this.token.document.height+size/2});
+        const exits=[];
+        for(let x=first.x;x<=last.x;x++)for(let y=first.y;y<=last.y;y++){
+          const cell={x,y},position={...this.topLeft(cell),elevation:this.token.document.elevation,level:this.token.document.level,
+            width:this.token.document.width,height:this.token.document.height};
+          if(canStop(cell)&&battlefieldExitAt(this.token.document,position))exits.push(cell);
+        }
+        exitDistances=await (workBudget?enemyDistancesAsync:enemyDistances)(exits,{needed:[origin,...cells],
+          canVisit:cell=>canEnter(cell)||cell.x===origin.x&&cell.y===origin.y,
+          canCross:(from,to)=>canTraverse(from,to)&&(from.x===to.x||from.y===to.y||canEnter({x:from.x,y:to.y})&&canEnter({x:to.x,y:from.y}))},workBudget);
+        const value=exitDistances.get(`${origin.x},${origin.y}`);battlefieldExit.distance=Number.isFinite(value)?value:null;
+        if(morale.broken)retreatDistance=value;
+      }else if (morale.broken) {
         const rect = canvas.dimensions.sceneRect, size = canvas.grid.size;
         const first = this.cell({ x: rect.x + size / 2, y: rect.y + size / 2 });
         const last = this.cell({ x: rect.x + rect.width - size * this.token.document.width + size / 2, y: rect.y + rect.height - size * this.token.document.height + size / 2 });
@@ -436,6 +455,7 @@ export class PF2eCreatureAdapter {
         const destinationThreats=at(cell).length;
         const move = { ...cell, kind: self.prone ? 'crawl' : freeStride ? 'escapeStride' : 'stride',
           retreatDistance: exitDistances?.get(`${cell.x},${cell.y}`),
+          escapeDistance: exitZones.length?exitDistances?.get(`${cell.x},${cell.y}`):undefined,
           nearestEnemy: approach.distanceAt(cell),
           provokes: reactors.size > 0, reactionRisk: reactors.size * averageDamage, destinationThreatened: destinationThreats > 0,
           destinationReactionRisk: destinationThreats * averageDamage,
@@ -475,7 +495,7 @@ export class PF2eCreatureAdapter {
       origin:Object.fromEntries(['x','y','elevation','level','width','height','depth'].map(key=>[key,this.token.document[key]])),
       suspectedOpponents:targetChecks.filter(check=>!check.target&&check.reason?.includes('no known square')&&!canvas.tokens.get(check.id)?.document.hidden).length};
     const actionTraits=Object.fromEntries([...this.actor.items?.values?.()??[]].map(item=>[item.id,[...item.traits??item.system?.traits?.value??[]]]));
-    return { self, enemies, moves, style, morale, retreatComplete, retreatDistance, seek,
+    return { self, enemies, moves, style, morale, retreatComplete, retreatDistance, battlefieldExit, seek,
       decisionVariation:Math.max(0,Math.min(1,Number(this.config.decisionVariety??0)/100)),
       conditionRules:{...conditionFacts(this.actor),actionTraits},sickenedRecovery:retchSource(this.actor),
       escapes: escapes.map(({ id, dc, statistic, bonus }) => ({ id, dc, statistic, bonus })), nearestEnemy, ...ledger,

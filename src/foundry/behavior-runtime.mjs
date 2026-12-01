@@ -14,6 +14,7 @@ import {groundThreats} from './ground-threats.mjs';
 import {movingMist,vampireForm} from './vampire-state.mjs';
 import {preparedStrikeCandidates} from '../framework/strike-capability.mjs';
 import {buildTeamBoard} from '../framework/team-coordinator.mjs';
+import {escapeBattlefield} from './battlefield-exit-action.mjs';
 
 const ns='foundry-creature-ai';
 const attached=new WeakSet();
@@ -70,6 +71,7 @@ export function behaviorConfiguration(adapter) {
   if(raw.components&&!raw.components.includes('effective-range'))raw.components=[...raw.components,'effective-range'];
   if(raw.components&&!raw.components.includes('charge-run'))raw.components=[...raw.components,'charge-run'];
   if(raw.components&&!raw.components.includes('kite-retreat'))raw.components=[...raw.components,'kite-retreat'];
+  if(raw.components&&!raw.components.includes('battlefield-exit'))raw.components=[...raw.components,'battlefield-exit'];
   if(adapter.hasSpellcasting){for(const id of ['spellcasting','spell-control','spell-damage','spell-drain','spell-support'])if(!defaults.components.includes(id))defaults.components.push(id);
     for(const id of ['spell-control','spell-damage','spell-drain','spell-support'])if(!defaults.plans.includes(id))defaults.plans.push(id);}
   if(flySpeed(adapter.actor)){defaults.components.push('flight');defaults.plans.push('aerial-hunt','aerial-engage','aerial-disengage');}
@@ -288,6 +290,10 @@ export function attachBehaviorSystem(adapter) {
     if(owner&&!owner.core&&!configuration.components.includes(owner.id))return {skipped:true,skipReason:`Behavior component ${owner.id} is no longer attached`};
     if(choice.features?.sharedBehavior&&choice.kind==='hide')return executeSharedHide(adapter,choice,ledger,context);
     if(choice.features?.sharedBehavior&&choice.kind==='sneak')return executeSharedSneak(adapter,choice,ledger,context);
+    if(choice.kind==='escapeBattlefield'){
+      await escapeBattlefield(adapter.token,{requireTurn:true,announce:true});
+      return {endTurn:true,retreatComplete:true,incapacitationReason:'escaped battlefield',note:'The creature left through an enabled Battlefield exit.'};
+    }
     for(const id of configuration.components){
       const component=tacticalBehaviors.components.get(id);
       if(component.execute&&component.actionKinds?.includes(choice.kind)){

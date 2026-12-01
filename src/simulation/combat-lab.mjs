@@ -17,7 +17,7 @@ function validateActor(source,index){
   const actor={...source,initiative:source.initiative??100-index,hp:Number(source.hp??30),maxHp:Number(source.maxHp??source.hp??30),
     ac:Number(source.ac??18),speed:Number(source.speed??25),reach:Number(source.reach??5),referenceAC:Number(source.referenceAC??18),
     glyph:source.glyph??source.id?.[0]?.toUpperCase(),strikes:(source.strikes??[{id:'melee',name:'Strike'}]).map(strike=>({...strikeDefaults,...strike})),
-    plans:source.plans??null,components:source.components??null,decisionVariation:source.decisionVariation??0,conditions:{...source.conditions},memory:{previous:null},alive:true};
+    plans:source.plans??null,components:source.components??null,decisionVariation:source.decisionVariation??0,conditions:{...source.conditions},memory:{previous:null},alive:true,escaped:false};
   if(!actor.id||!actor.team||!actor.position||!Number.isInteger(actor.position.x)||!Number.isInteger(actor.position.y))throw new Error('Combat-lab actors need id, team and integer position');
   if(!actor.strikes.length)throw new Error(`${actor.id} needs at least one strike`);
   for(const strike of actor.strikes){
@@ -46,6 +46,7 @@ export class CombatLab {
     if(!scenario?.id||!scenario.map||!Array.isArray(scenario.actors))throw new Error('Combat scenario needs id, map and actors');
     const parsed=gridFromAscii(scenario.map,{hazardDamage:scenario.hazardDamage});this.grid=parsed.grid;this.scenario=clone(scenario);this.random=seededRandom(seed);
     this.protectionGoals=[...this.grid.cover,...this.grid.obscuring].map(key=>{const [x,y]=key.split(',').map(Number);return {x,y};});
+    this.exitGoals=[...this.grid.exits].map(key=>{const [x,y]=key.split(',').map(Number);return {x,y};});
     this.maxRounds=maxRounds;this.actors=scenario.actors.map((source,index)=>{const marker=source.marker&&parsed.markers.get(source.marker);
       return validateActor({...source,position:clone(source.position??marker)},index);});
     for(const actor of this.actors){if(this.grid.isBlocked(actor.position))throw new Error(`${actor.id} starts in blocked cell ${cellKey(actor.position)}`);
@@ -54,7 +55,7 @@ export class CombatLab {
       description:scenario.description??'',seed,maxRounds},initialGrid:this.grid.render(this.actors),rounds:[],events:[],findings:[],outcome:null,metrics:{decisions:0,actions:0,damage:0,movement:0}};
   }
 
-  living(team=null){return this.actors.filter(actor=>actor.hp>0&&(!team||actor.team===team));}
+  living(team=null){return this.actors.filter(actor=>actor.hp>0&&!actor.escaped&&(!team||actor.team===team));}
   enemies(actor){return this.living().filter(other=>other.team!==actor.team);}
   allies(actor){return this.living(actor.team).filter(other=>other!==actor);}
   occupied(){return new Map(this.living().map(actor=>[cellKey(actor.position),actor.id]));}
@@ -88,6 +89,7 @@ export class CombatLab {
   #moves(actor,stateEnemies){
     const occupied=this.occupied(),allies=new Set(this.allies(actor).map(ally=>ally.id)),field=this.#routeField(actor),protection=this.#protectionField(actor),
       currentRoute=field.distance(actor.position),currentProtection=protection.distance(actor.position);
+    const exitField=this.grid.routeField(this.exitGoals,{occupied,allies,moverId:actor.id});
     const reachable=this.grid.reachable(actor.position,{speed:actor.speed,occupied,allies,moverId:actor.id});
     const moves=reachable.flatMap(node=>{
       const targets=Object.fromEntries(this.enemies(actor).map(enemy=>[enemy.id,this.#positionFacts(actor,enemy,node.cell)]));
@@ -95,7 +97,8 @@ export class CombatLab {
       const common={x:node.cell.x,y:node.cell.y,cost:node.cost,path:node.path,targets,nearestEnemy:Number.isFinite(nearestEnemy)?nearestEnemy:currentRoute,
         protectionDistance:protection.distance(node.cell),currentProtectionDistance:currentProtection,
         provokes:threatened,reactionRisk:threatened?Math.max(0,...this.enemies(actor).filter(enemy=>enemy.inReach).flatMap(enemy=>enemy.strikes.map(strike=>strike.damage))):0,
-        terrainRisk,destinationThreatened:this.enemies(actor).some(enemy=>this.grid.distanceFeet(node.cell,enemy.position)<=enemy.reach)};
+        terrainRisk,escapeDistance:this.exitGoals.length?exitField.distance(node.cell):undefined,
+        destinationThreatened:this.enemies(actor).some(enemy=>this.grid.distanceFeet(node.cell,enemy.position)<=enemy.reach)};
       const choices=[{...common,kind:'stride'}];
       if(node.cost<=5&&!this.grid.terrain(node.cell).difficult&&!terrainRisk)choices.push({...common,kind:'step',provokes:false,reactionRisk:0});
       return choices;
@@ -134,6 +137,8 @@ export class CombatLab {
     const initialFriends=this.scenario.actors.filter(entry=>entry.team===actor.team).length,initialEnemies=this.scenario.actors.filter(entry=>entry.team!==actor.team).length;
     const nearestEnemyDistance=Math.min(Infinity,...enemies.map(enemy=>enemy.distance));
     const terrainHere=this.grid.terrain(actor.position),protectionDistance=Math.min(Infinity,...moves.map(move=>move.currentProtectionDistance));
+    const exitField=this.grid.routeField(this.exitGoals,{occupied:this.occupied(),allies:new Set(this.allies(actor).map(ally=>ally.id)),moverId:actor.id});
+    const exitDistance=this.exitGoals.length?exitField.distance(actor.position):Infinity;
     const nearbyProtection=terrainHere.cover||terrainHere.obscuring||protectionDistance<=actor.speed/5*4;
     const closingMelee=enemies.some(enemy=>enemy.tactics.role!=='ranged'&&enemy.lineOfSight!==false&&
       enemy.distance<=(enemy.tactics.reach??5)+(enemy.tactics.speed??25)+5);
@@ -183,6 +188,8 @@ export class CombatLab {
         swarmOpportunity:enemies.some(enemy=>enemy.alliesInReach>0||enemy.flanked),supportRecipients:0,emergency:health<0.2,hideUseful:hideCandidates.length>0,
         hiddenBelief:Boolean(actor.conditions.hidden),planAge:0,waitPatienceReached:false}},diagnostics:{},rejectedActionIds:[],seek:{available:false},
       escapes:[],escapeBlocked:false,retreatComplete:false,morale:{broken:false},conditionRules:{},
+      battlefieldExit:{available:this.exitGoals.length>0,inside:Boolean(terrainHere.exit),zoneId:terrainHere.exit?'virtual-exit':null,
+        distance:Number.isFinite(exitDistance)?exitDistance:null},
       sharedBehaviors:{hideCandidates,sneakCandidates:[],protectedMoves,hiddenBelief:Boolean(actor.conditions.hidden)}};
     return state;
   }
@@ -225,6 +232,10 @@ export class CombatLab {
       if(!strike?.reload||strike.loaded||strike.ammunition<1)return {summary:'reload became illegal',invalid:true};
       strike.loaded=true;return {summary:`reloads ${strike.name??strike.id} (${strike.ammunition} ammunition remaining)`,strikeId:strike.id,loaded:true,ammunition:strike.ammunition};
     }
+    if(choice.kind==='escapeBattlefield'){
+      if(!this.grid.terrain(actor.position).exit||actor.escaped)return {summary:'battlefield exit became illegal',invalid:true};
+      actor.escaped=true;actor.conditions.hidden=false;return {summary:'spends 1 action and escapes the battlefield',escaped:true,endTurn:true};
+    }
     if(choice.kind==='stand'){actor.conditions.prone=false;return {summary:'stands up'};}
     return {summary:`${choice.kind} is recorded without a virtual resolver`,unsupported:true};
   }
@@ -243,9 +254,9 @@ export class CombatLab {
     for(let round=1;round<=this.maxRounds&&new Set(this.living().map(actor=>actor.team)).size>1;round++){
       const roundRecord={round,turns:[],startGrid:this.grid.render(this.actors),endGrid:null};let roundProgress=0;
       for(const actor of [...this.actors].sort((a,b)=>b.initiative-a.initiative||a.id.localeCompare(b.id))){
-        if(actor.hp<=0||!this.enemies(actor).length)continue;
+        if(actor.hp<=0||actor.escaped||!this.enemies(actor).length)continue;
         const turn={actorId:actor.id,round,start:clone(actor.position),startHp:actor.hp,actionsRemaining:3,attacksMade:0,visited:new Set([cellKey(actor.position)]),decisions:[]};
-        for(let guard=0;guard<8&&turn.actionsRemaining>0&&actor.hp>0&&this.enemies(actor).length;guard++){
+        for(let guard=0;guard<8&&turn.actionsRemaining>0&&actor.hp>0&&!actor.escaped&&this.enemies(actor).length;guard++){
           const state=this.#state(actor,turn),decision=planCreatureDecision({state,model,random:this.random}),choice=decision.chosen;this.report.metrics.decisions++;
           if(!choice){turn.decisions.push(this.#decisionRecord(actor,state,decision,{summary:'no legal decision'},turn.actionsRemaining,turn.actionsRemaining));break;}
           const before=turn.actionsRemaining,effect=this.#execute(actor,choice,turn);if(!effect.invalid){turn.actionsRemaining-=choice.actionCost??0;this.report.metrics.actions+=choice.actionCost??0;}
@@ -253,7 +264,7 @@ export class CombatLab {
           actor.memory.previous=record.plan?{turn:state.turn,planId:record.plan.id,goal:clone(record.plan.goal),
             battlefield:{activeScenarios:clone(state.tactical?.activeScenarios??[])}}:actor.memory.previous;
           actor.memory.teamBoard=clone(state.teamBoard);
-          if(effect.damage||effect.destination)roundProgress++;if(effect.endTurn||effect.invalid||effect.unsupported)break;
+          if(effect.damage||effect.destination||effect.escaped)roundProgress++;if(effect.endTurn||effect.invalid||effect.unsupported)break;
         }
         turn.end=clone(actor.position);turn.endHp=actor.hp;turn.actionsLeft=turn.actionsRemaining;roundRecord.turns.push(turn);
       }
@@ -263,7 +274,7 @@ export class CombatLab {
     }
     const teams=[...new Set(this.living().map(actor=>actor.team))];this.report.outcome=teams.length===1?{status:'victory',winner:teams[0]}:
       teams.length===0?{status:'mutual-defeat',winner:null}:{status:'round-limit',winner:null};
-    this.report.finalActors=this.actors.map(actor=>({id:actor.id,team:actor.team,hp:actor.hp,maxHp:actor.maxHp,position:clone(actor.position),alive:actor.hp>0,
+    this.report.finalActors=this.actors.map(actor=>({id:actor.id,team:actor.team,hp:actor.hp,maxHp:actor.maxHp,position:clone(actor.position),alive:actor.hp>0,escaped:actor.escaped,
       weapons:actor.strikes.filter(strike=>strike.reload).map(strike=>({id:strike.id,loaded:strike.loaded,ammunition:strike.ammunition}))}));
     this.#diagnose();return this.report;
   }
@@ -292,7 +303,7 @@ export function renderCombatReport(report){
   const lines=[`# Combat lab: ${report.scenario.name}`,'',report.scenario.description,'',
     `- Scenario: \`${report.scenario.id}\``, `- Seed: ${report.scenario.seed}`,`- Outcome: **${report.outcome.status}**${report.outcome.winner?` — ${report.outcome.winner}`:''}`,
     `- Decisions: ${report.metrics.decisions}; actions spent: ${report.metrics.actions}; damage: ${report.metrics.damage}; movement: ${report.metrics.movement} ft`,'',
-    '## Legend','','`#` wall · `+` cover · `?` obscuring · `~` difficult terrain · `^` hazard · letters are living actors','','## Initial grid','','```text',report.initialGrid,'```',''];
+    '## Legend','','`#` wall · `+` cover · `?` obscuring · `~` difficult terrain · `^` hazard · `>` battlefield exit · letters are living actors','','## Initial grid','','```text',report.initialGrid,'```',''];
   for(const round of report.rounds){lines.push(`## Round ${round.round}`,'','```text',round.startGrid,'```','');
     for(const turn of round.turns){lines.push(`### ${turn.actorId}`,'',`Start: (${turn.start.x},${turn.start.y}), ${turn.startHp} HP. End: (${turn.end.x},${turn.end.y}), ${turn.endHp} HP, ${turn.actionsLeft} actions left.`,'',
       '| # | Actions | Plan | Decision | Score/layer | Resolution |','|---:|---:|---|---|---:|---|');
@@ -321,6 +332,7 @@ export function assertCombat(report,expectations={}){
   if(expectations.actorDamaged)for(const id of expectations.actorDamaged){const entry=actor(id);if(!entry)failures.push(`missing actor ${id}`);else if(entry.hp>=entry.maxHp)failures.push(`expected ${id} to take damage`);}
   if(expectations.actorAlive)for(const id of expectations.actorAlive){const entry=actor(id);if(!entry?.alive)failures.push(`expected ${id} to remain alive`);}
   if(expectations.actorDefeated)for(const id of expectations.actorDefeated){const entry=actor(id);if(!entry||entry.alive)failures.push(`expected ${id} to be defeated`);}
+  if(expectations.actorEscaped)for(const id of expectations.actorEscaped){const entry=actor(id);if(!entry?.escaped)failures.push(`expected ${id} to escape`);}
   if(expectations.requireActions)for(const kind of expectations.requireActions){const used=report.rounds.some(round=>round.turns.some(turn=>turn.decisions.some(decision=>decision.chosen?.kind===kind)));if(!used)failures.push(`expected at least one ${kind} action`);}
   if(failures.length){const error=new Error(`Combat-lab expectations failed:\n- ${failures.join('\n- ')}`);error.report=report;throw error;}return report;
 }

@@ -3,6 +3,7 @@ import { GREASE_SCRIPT,LEGACY_GREASE_SCRIPT } from './spell-zones.mjs';
 import {RAMP_BEHAVIOR_TYPE} from './ramp-geometry.mjs';
 import {PIT_BEHAVIOR_TYPE} from './pit-geometry.mjs';
 import {WATER_BEHAVIOR_TYPES} from './water-geometry.mjs';
+import {BATTLEFIELD_EXIT_BEHAVIOR_TYPE} from './battlefield-exit-geometry.mjs';
 
 // These native behaviors may react to movement or presentation, but they do
 // not alter the route itself. Foundry remains responsible for executing them.
@@ -24,7 +25,7 @@ export function terrainMovementPath(token, waypoints) {
 export function unsupportedMovementRegions(scene) {
   return (scene.regions?.contents ?? []).filter(region =>
     (region.behaviors?.contents ?? []).some(behavior => !behavior.disabled &&
-      !['defineSurface','modifyMovementCost',RAMP_BEHAVIOR_TYPE,PIT_BEHAVIOR_TYPE].includes(behavior.type) &&
+      !['defineSurface','modifyMovementCost',RAMP_BEHAVIOR_TYPE,PIT_BEHAVIOR_TYPE,BATTLEFIELD_EXIT_BEHAVIOR_TYPE].includes(behavior.type) &&
       !NON_MOVEMENT_BEHAVIORS.has(behavior.type) && !WATER_BEHAVIOR_TYPES.has(behavior.type) &&
       !terrainBehavior(behavior,'environment') && !terrainBehavior(behavior,'hazard') &&
       !(behavior.type==='executeScript' && [GREASE_SCRIPT,LEGACY_GREASE_SCRIPT].includes(behavior.system?.source) && behavior.flags?.['foundry-creature-ai']?.spellTerrain==='grease')));

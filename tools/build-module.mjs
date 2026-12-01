@@ -59,6 +59,7 @@ await cp(new URL('docs/vampires.md',root),new URL('vampires.md',output));
 const challengeGuide=await readFile(new URL('docs/cinder-dragon-and-lich.md',root),'utf8');
 for(const id of ['foundry-creature-ai','pf2e-tactical-conditions'])await writeFile(path.join(dist,id,'cinder-dragon-and-lich.md'),challengeGuide.replaceAll('(../research/','(https://github.com/romaogo-sallah/foundry-creature-ai/blob/main/research/'));
 for(const id of ['foundry-creature-ai','pf2e-tactical-movement'])await cp(new URL('docs/pits.md',root),path.join(dist,id,'pits.md'));
+for(const id of ['foundry-creature-ai','pf2e-tactical-movement'])await cp(new URL('docs/battlefield-exits.md',root),path.join(dist,id,'battlefield-exits.md'));
 const vampireReview=await readFile(new URL('docs/battle-analysis-2026-11-07-vampires.md',root),'utf8');
 for(const id of ['foundry-creature-ai','pf2e-tactical-conditions'])await writeFile(path.join(dist,id,'battle-analysis-2026-11-07-vampires.md'),vampireReview
  .replaceAll('(../src/','(https://github.com/romaogo-sallah/foundry-creature-ai/blob/main/src/')
