@@ -3,6 +3,7 @@ import {planCreatureDecision} from '../framework/decision-engine.mjs';
 import {defaultBehaviorConfiguration} from '../framework/tactical-behaviors.mjs';
 import {cellKey,gridFromAscii} from './virtual-grid.mjs';
 import {buildTeamBoard} from '../framework/team-coordinator.mjs';
+import {qualifiedCombatSkills,skillThreshold} from '../framework/skill-actions.mjs';
 
 const clone=value=>structuredClone(value);
 const round=value=>Math.round(value*100)/100;
@@ -16,8 +17,12 @@ const degreeName=value=>['critical failure','failure','success','critical succes
 function validateActor(source,index){
   const actor={...source,initiative:source.initiative??100-index,hp:Number(source.hp??30),maxHp:Number(source.maxHp??source.hp??30),
     ac:Number(source.ac??18),speed:Number(source.speed??25),reach:Number(source.reach??5),referenceAC:Number(source.referenceAC??18),
+    defenses:{will:Number(source.defenses?.will??source.referenceAC??18),perception:Number(source.defenses?.perception??source.referenceAC??18),
+      fortitude:Number(source.defenses?.fortitude??source.referenceAC??18),reflex:Number(source.defenses?.reflex??source.referenceAC??18)},
     glyph:source.glyph??source.id?.[0]?.toUpperCase(),strikes:(source.strikes??[{id:'melee',name:'Strike'}]).map(strike=>({...strikeDefaults,...strike})),
-    plans:source.plans??null,components:source.components??null,decisionVariation:source.decisionVariation??0,conditions:{...source.conditions},memory:{previous:null},alive:true,escaped:false};
+    level:Number(source.level??1),skills:{...source.skills},size:source.size??'med',languages:[...source.languages??['common']],freeHand:source.freeHand!==false,
+    caster:Boolean(source.caster),plans:source.plans??null,components:source.components??null,decisionVariation:source.decisionVariation??0,
+    conditions:{frightened:0,...source.conditions},memory:{previous:null,demoralizeImmunity:{},feint:null},alive:true,escaped:false};
   if(!actor.id||!actor.team||!actor.position||!Number.isInteger(actor.position.x)||!Number.isInteger(actor.position.y))throw new Error('Combat-lab actors need id, team and integer position');
   if(!actor.strikes.length)throw new Error(`${actor.id} needs at least one strike`);
   for(const strike of actor.strikes){
@@ -107,9 +112,11 @@ export class CombatLab {
   }
 
   #teamBoard(actor,turn){
-    const actors=this.living().map(entry=>{const role=entry.role??(entry.skulk?'ranged':entry.strikes.some(strike=>!strike.rangeIncrement)?'melee':'ranged'),terrain=this.grid.terrain(entry.position);
-      return {id:entry.id,team:entry.team,hp:entry.hp,maxHp:entry.maxHp,position:clone(entry.position),speed:entry.speed,reach:entry.reach,role,
+    const actors=this.living().map(entry=>{const role=entry.role??(entry.caster?'caster':entry.skulk?'ranged':entry.strikes.some(strike=>!strike.rangeIncrement)?'melee':'ranged'),terrain=this.grid.terrain(entry.position);
+      const qualified=qualifiedCombatSkills(entry.level,entry.skills);
+      return {id:entry.id,team:entry.team,hp:entry.hp,maxHp:entry.maxHp,ac:entry.ac,position:clone(entry.position),speed:entry.speed,reach:entry.reach,role,
         melee:entry.strikes.some(strike=>!strike.rangeIncrement),ranged:entry.strikes.some(strike=>strike.rangeIncrement),skulk:Boolean(entry.skulk),
+        caster:entry.caster,controlSkill:qualified.athletics?entry.skills.athletics:null,
         ambushComplete:Boolean(entry.memory.ambushComplete),protected:Boolean(terrain.cover||terrain.obscuring),expectedDamage:Math.max(...entry.strikes.map(strike=>strike.damage)),alive:entry.hp>0};});
     return buildTeamBoard({actors,round:turn.round,revision:this.report.metrics.decisions,
       distance:(left,right)=>this.grid.distanceFeet(left.position,right.position),coordinationQuality:'disciplined'},
@@ -122,8 +129,15 @@ export class CombatLab {
         coverBonus:position.coverBonus,concealmentDC:position.concealmentDC,strikes:position.strikes,
         inReach:enemyMelee.some(strike=>position.distance<=strike.reach),awareness:{state:'observed',detection:'observed'},
         alliesInReach:this.allies(actor).filter(ally=>this.grid.distanceFeet(ally.position,enemy.position)<=ally.reach).length,
-        tactics:{role:enemy.role??(enemy.strikes.some(strike=>strike.rangeIncrement)?'ranged':'melee'),reach:enemy.reach,speed:enemy.speed,
-          rangeIncrement:Math.max(0,...enemy.strikes.map(strike=>strike.rangeIncrement??0))},prone:Boolean(enemy.conditions.prone),offGuard:false};});
+        tactics:{role:enemy.role??(enemy.caster?'caster':enemy.strikes.some(strike=>strike.rangeIncrement)?'ranged':'melee'),reach:enemy.reach,speed:enemy.speed,
+          rangeIncrement:Math.max(0,...enemy.strikes.map(strike=>strike.rangeIncrement??0))},prone:Boolean(enemy.conditions.prone),
+        offGuard:Boolean(enemy.conditions.prone||enemy.conditions.grabbed||actor.memory.feint?.targetId===enemy.id),
+        skillTarget:{deafened:Boolean(enemy.conditions.deafened),mentalImmune:Boolean(enemy.mentalImmune),fearImmune:Boolean(enemy.fearImmune),
+          proneImmune:Boolean(enemy.proneImmune),incorporeal:Boolean(enemy.incorporeal),tooLarge:false,
+          intelligible:actor.languages.some(language=>enemy.languages.includes(language)),frightened:enemy.conditions.frightened??0,
+          defenses:{...enemy.defenses},
+          grabbed:Boolean(enemy.conditions.grabbed),restrained:Boolean(enemy.conditions.restrained),
+          heldItem:enemy.heldItem===false?null:{id:'primary',weapon:true},disarmed:Boolean(enemy.conditions.disarmed),threat:enemy.caster?1.4:1}};});
     const movement=this.#moves(actor,enemies),moves=movement.moves,strikeNow=actor.strikes.flatMap(strike=>enemies.filter(enemy=>enemy.strikes[strike.id]?.usable).map(enemy=>({strike,enemy,position:enemy.strikes[strike.id]})));
     const rangedNow=strikeNow.filter(entry=>entry.strike.rangeIncrement),meleeNow=strikeNow.filter(entry=>!entry.strike.rangeIncrement),bestRangePenalty=Math.min(Infinity,...rangedNow.map(entry=>entry.position.rangePenalty));
     const meleeAttackValue=Math.max(0,...meleeNow.map(entry=>actorAttackValue(actor,entry.strike,entry.enemy,entry.position)));
@@ -132,7 +146,7 @@ export class CombatLab {
     const configuration=defaultBehaviorConfiguration('basic-npc');if(actor.plans)configuration.plans=[...actor.plans];if(actor.components)configuration.components=[...actor.components];
     const canCloseRange=moves.some(move=>enemies.some(enemy=>(move.targets[enemy.id]?.distance??Infinity)<enemy.distance));
     const immediateAttack=meleeNow.length>0||rangedNow.some(entry=>entry.position.rangePenalty===0)||rangedNow.length>0&&!canCloseRange;
-    const role=actor.role??(actor.skulk?'ranged':actor.strikes.some(strike=>!strike.rangeIncrement)?'melee':'ranged');
+    const role=actor.role??(actor.caster?'caster':actor.skulk?'ranged':actor.strikes.some(strike=>!strike.rangeIncrement)?'melee':'ranged');
     const friendlyActors=this.living(actor.team),enemyActors=this.enemies(actor),ownFormation=formation(this.grid,friendlyActors),enemyFormation=formation(this.grid,enemyActors);
     const initialFriends=this.scenario.actors.filter(entry=>entry.team===actor.team).length,initialEnemies=this.scenario.actors.filter(entry=>entry.team!==actor.team).length;
     const nearestEnemyDistance=Math.min(Infinity,...enemies.map(enemy=>enemy.distance));
@@ -165,6 +179,7 @@ export class CombatLab {
     });
     const retreatMoves=moves.filter(move=>move.nearestEnemy>movement.nearestEnemy),escapeDirections=new Set(retreatMoves.map(move=>`${Math.sign(move.x-actor.position.x)},${Math.sign(move.y-actor.position.y)}`));
     const turnKey=`${this.scenario.id}:${turn.round}:${actor.id}`;
+    const qualified=qualifiedCombatSkills(actor.level,actor.skills);
     const state={turn:turnKey,actionsRemaining:turn.actionsRemaining,bonusMovementActions:0,attacksMade:turn.attacksMade,decisionVariation:actor.decisionVariation,teamBoard,
       nearestEnemy:movement.nearestEnemy,visited:[...turn.visited],moves,strikes:actor.strikes.map(strike=>({id:strike.id,name:strike.name??strike.id,
         bonus:strike.bonus,damage:strike.damage,mapPenalties:strike.mapPenalties,precisionDamage:strike.precisionDamage,ranged:Boolean(strike.rangeIncrement),
@@ -172,11 +187,14 @@ export class CombatLab {
       self:{id:actor.id,teamId:actor.team,cell:clone(actor.position),speed:actor.speed,reachSquares:actor.reach/5,referenceAC:actor.referenceAC,threatened:enemies.some(enemy=>enemy.inReach),
         restrained:false,immobile:false,unable:false,prone:Boolean(actor.conditions.prone),canStand:true,mapPenalties:[0,-5,-10],attackBonus:actor.strikes[0].bonus,
         averageDamage:actor.strikes.reduce((sum,strike)=>sum+strike.damage,0)/actor.strikes.length,reactionRisk:7},
+      skillActions:{level:actor.level,threshold:skillThreshold(actor.level),bonuses:actor.skills,qualified,freeHand:actor.freeHand,reach:actor.reach,traits:[],
+        demoralizeImmune:Object.keys(actor.memory.demoralizeImmunity).filter(id=>actor.memory.demoralizeImmunity[id]>turn.round),
+        feintedTargets:actor.memory.feint?[actor.memory.feint.targetId]:[]},
       behavior:{configuration,previous:actor.memory.previous,context:{health,forceRatio:enemyPower?friendPower/enemyPower:10,knownEnemies:enemies.length,
         visibleEnemies:enemies.filter(enemy=>enemy.lineOfSight).length,melee:actor.strikes.some(strike=>!strike.rangeIncrement),ranged:actor.strikes.some(strike=>strike.rangeIncrement),
         rangedAttackAvailable:rangedNow.length>0,immediateAttack,bestRangePenalty:Number.isFinite(bestRangePenalty)?bestRangePenalty:0,
         canCloseRange,meleeAttackValue,rangedAttackValue,
-        caster:false,skulk:Boolean(actor.skulk),pack:Boolean(actor.pack),allies:this.allies(actor).length,closingMelee,kiteRetreatAvailable,openingAmbush,
+        caster:actor.caster,skulk:Boolean(actor.skulk),pack:Boolean(actor.pack),allies:this.allies(actor).length,closingMelee,kiteRetreatAvailable,openingAmbush,
         meleePrimary:role==='melee',rangedPrimary:role==='ranged',enemyRangedRatio:enemies.length?enemies.filter(enemy=>enemy.tactics.role==='ranged').length/enemies.length:0,
         nearestEnemyDistance,nearbyProtection,ownCount:friendlyActors.length,enemyCount:enemyActors.length,
         ownLossFraction:initialFriends?1-friendlyActors.length/initialFriends:0,enemyLossFraction:initialEnemies?1-enemyActors.length/initialEnemies:0,
@@ -201,11 +219,12 @@ export class CombatLab {
     if(strike.reload){strike.loaded=false;strike.ammunition--;}
     const hidden=Boolean(actor.conditions.hidden);actor.conditions.hidden=false;if(hidden)actor.memory.ambushComplete=true;
     const concealment=flat.concealmentDC,flatRoll=concealment?1+Math.floor(this.random()*20):null;if(concealment&&flatRoll<concealment){turn.attacksMade++;return {summary:`${strike.name??strike.id}: concealment ${flatRoll} vs DC ${concealment}; no effect${hidden?'; Hide expended':''}`,damage:0,hiddenAttack:hidden};}
-    const roll=1+Math.floor(this.random()*20),map=strike.mapPenalties[Math.min(2,turn.attacksMade)],total=roll+strike.bonus+map-flat.rangePenalty,
-      dc=target.ac+flat.coverBonus-(hidden?2:0);
+    const feinted=!strike.rangeIncrement&&actor.memory.feint?.targetId===target.id;
+    const frightened=actor.conditions.frightened??0,roll=1+Math.floor(this.random()*20),map=strike.mapPenalties[Math.min(2,turn.attacksMade)],total=roll+strike.bonus+map-flat.rangePenalty-frightened,
+      dc=target.ac+flat.coverBonus-(hidden||target.conditions.prone||target.conditions.grabbed||feinted?2:0);
     const result=degree(roll,total,dc),baseDamage=strike.damage+(hidden?strike.precisionDamage??0:0),damage=result===2?baseDamage*2:result===1?baseDamage:0;
     target.hp=round(Math.max(0,target.hp-damage));target.alive=target.hp>0;turn.attacksMade++;
-    this.report.metrics.damage=round(this.report.metrics.damage+damage);
+    this.report.metrics.damage=round(this.report.metrics.damage+damage);if(feinted&&!actor.memory.feint.critical)actor.memory.feint=null;
     return {summary:`${strike.name??strike.id} → ${target.id}: d20 ${roll} + ${strike.bonus+map-flat.rangePenalty} = ${total} vs ${dc}${hidden ? " (Hidden/off-guard)" : ""}; ${degreeName(result)}; ${damage} damage`,
       targetId:target.id,roll,total,dc,degree:degreeName(result),damage,rangePenalty:flat.rangePenalty,coverBonus:flat.coverBonus,hiddenAttack:hidden};
   }
@@ -231,6 +250,19 @@ export class CombatLab {
       const strike=actor.strikes.find(entry=>entry.id===choice.strikeId);
       if(!strike?.reload||strike.loaded||strike.ammunition<1)return {summary:'reload became illegal',invalid:true};
       strike.loaded=true;return {summary:`reloads ${strike.name??strike.id} (${strike.ammunition} ammunition remaining)`,strikeId:strike.id,loaded:true,ammunition:strike.ammunition};
+    }
+    if(['demoralize','feint','grapple','trip','disarm'].includes(choice.kind)){
+      const target=this.actors.find(entry=>entry.id===choice.targetId&&entry.hp>0);if(!target)return {summary:'skill-action target disappeared',invalid:true};
+      const skill=choice.features?.skill,penalty=choice.features?.mapPenalty??0,roll=1+Math.floor(this.random()*20),total=roll+(actor.skills[skill]??0)+penalty;
+      const defense=choice.kind==='demoralize'?'will':choice.kind==='feint'?'perception':choice.kind==='grapple'?'fortitude':'reflex';
+      const dc=target.defenses[defense],result=degree(roll,total,dc),succeeded=result>=1;if(choice.mapIncreases)turn.attacksMade++;
+      if(choice.kind==='demoralize'){actor.memory.demoralizeImmunity[target.id]=turn.round+100;if(succeeded)target.conditions.frightened=Math.max(target.conditions.frightened??0,result===2?2:1);}
+      if(choice.kind==='feint'&&succeeded)actor.memory.feint={targetId:target.id,critical:result===2,expiresRound:turn.round+(result===2?1:0)};
+      if(choice.kind==='grapple'&&succeeded){target.conditions.grabbed=result===1;target.conditions.restrained=result===2;target.conditions.grabbedBy=actor.id;}
+      if(choice.kind==='trip'){if(succeeded)target.conditions.prone=true;else if(result===-1)actor.conditions.prone=true;}
+      if(choice.kind==='disarm'&&succeeded)target.conditions.disarmed=true;
+      return {summary:`${choice.kind} -> ${target.id}: d20 ${roll} + ${(actor.skills[skill]??0)+penalty} = ${total} vs ${dc}; ${degreeName(result)}`,
+        targetId:target.id,roll,total,dc,degree:degreeName(result),conditionChanged:succeeded};
     }
     if(choice.kind==='escapeBattlefield'){
       if(!this.grid.terrain(actor.position).exit||actor.escaped)return {summary:'battlefield exit became illegal',invalid:true};
@@ -264,9 +296,12 @@ export class CombatLab {
           actor.memory.previous=record.plan?{turn:state.turn,planId:record.plan.id,goal:clone(record.plan.goal),
             battlefield:{activeScenarios:clone(state.tactical?.activeScenarios??[])}}:actor.memory.previous;
           actor.memory.teamBoard=clone(state.teamBoard);
-          if(effect.damage||effect.destination||effect.escaped)roundProgress++;if(effect.endTurn||effect.invalid||effect.unsupported)break;
+          if(effect.damage||effect.destination||effect.escaped||effect.conditionChanged)roundProgress++;if(effect.endTurn||effect.invalid||effect.unsupported)break;
         }
         turn.end=clone(actor.position);turn.endHp=actor.hp;turn.actionsLeft=turn.actionsRemaining;roundRecord.turns.push(turn);
+        if(actor.conditions.frightened>0)actor.conditions.frightened--;
+        if(actor.memory.feint?.expiresRound<=round)actor.memory.feint=null;
+        for(const target of this.actors)if(target.conditions.grabbedBy===actor.id){target.conditions.grabbed=false;target.conditions.restrained=false;delete target.conditions.grabbedBy;}
       }
       roundRecord.endGrid=this.grid.render(this.actors);this.report.rounds.push(roundRecord);
       if(!roundProgress&&new Set(this.living().map(actor=>actor.team)).size>1)this.report.findings.push({severity:'error',code:'no-progress-round',round,

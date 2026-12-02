@@ -37,7 +37,11 @@ export function actionIntent({profileId,choice,state={}}){
       if(choice.features?.ranged)return 'You cannot stay out of my reach forever!';
       return again?'I am not finished with you yet!':'There is my opening. Have a taste of this!';
     case 'knockdown':return 'The wolf snaps low, trying to drag its prey off its feet.';
-    case 'trip':return 'On your back! Then you get the hook.';
+    case 'demoralize':return animal?'The beast bares its teeth and gives a terrifying growl.':'Break their nerve before we break their line!';
+    case 'feint':return 'Watch the blade. The real attack comes from elsewhere.';
+    case 'grapple':return 'Hold the dangerous one. Do not let them cast or run!';
+    case 'trip':return choice.features?.skillAction?'Take their feet out. Keep them on the ground!':'On your back! Then you get the hook.';
+    case 'disarm':return 'Take the weapon away. Make them waste time recovering it!';
     case 'sweepingHook':return 'Down you go, and here comes the hook!';
     case 'reactiveStrike':return 'You left an opening. Not so fast!';
     case 'stand':return animal?'The wolf plants its paws and struggles upright.':'I am not staying down!';

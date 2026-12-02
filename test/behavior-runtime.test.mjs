@@ -41,7 +41,7 @@ test('unfamiliar NPCs with native melee Strikes use shared components without a 
   assert.equal(ledger.actionsRemaining,2);assert.equal(ledger.attacksMade,1);
   assert.ok(f.calls.some(call=>call[0]==='attack'));assert.ok(f.calls.some(call=>call[0]==='damage-applied'));
   const plan=f.boss.document.getFlag(ns,'behaviorState');
-  assert.equal(plan.planId,'aggressive');assert.equal(plan.goal.targetId,f.player.id);
+  assert.equal(plan.planId,'control');assert.equal(plan.goal.targetId,f.player.id);
   assert.ok(plan.activeComponents.includes('strikes'));
 });
 
@@ -63,8 +63,8 @@ test('drawing an ogre javelin keeps its melee doctrine and charge role',async()=
   const state=await snapshot(f),context=state.behavior.context;
   assert.equal(context.melee,true);assert.equal(context.ranged,true);
   assert.equal(context.meleePrimary,true);assert.equal(context.rangedPrimary,false);
-  assert.equal(state.teamBoard.subjectAssignment.role,'charge-lane');
-  assert.equal(state.teamBoard.subjectAssignment.preferredPlans[0],'charge');
+  assert.equal(state.teamBoard.subjectAssignment.role,'controller');
+  assert.ok(state.teamBoard.subjectAssignment.preferredPlans.includes('charge'));
   const decision=f.adapter.decide(state);
   assert.equal(decision.diagnostics.tactic.hierarchy.preferred.planId,'charge');
   assert.equal(decision.chosen.kind,'stride','a poor sidearm shot must not replace closing movement');

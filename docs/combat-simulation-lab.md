@@ -1,5 +1,7 @@
 # Headless combat simulation lab
 
+The lab and Foundry use the same combat-skill candidate builder and tactical plans. Scenario actors can declare `level`, `skills`, `languages`, `freeHand`, `caster`, and condition/immunity facts. The virtual resolver models Demoralize, Feint, Grapple, Trip, and Disarm, including MAP and enough condition lifecycle to expose repeated or redundant choices in the replay. See [combat-skill-actions.md](./combat-skill-actions.md) for the shared policy and current boundaries.
+
 The combat lab runs the production decision hierarchy without Foundry, PIXI, canvas state, or a browser. It turns a compact ASCII battlefield into the same serializable state consumed by `planCreatureDecision`, executes the selected primitive, then rebuilds the state for the next action. This catches multi-action and multi-turn failures that isolated candidate tests cannot show.
 
 Run every documented scenario:

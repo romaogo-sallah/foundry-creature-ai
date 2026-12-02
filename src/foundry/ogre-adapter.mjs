@@ -6,6 +6,7 @@ import { incapacitationReason } from './combat-state.mjs';
 import { clearAttackPath } from './attack-path.mjs';
 import { rememberedToken } from './target-memory.mjs';
 import { concealmentCheck } from './environment-rolls.mjs';
+import {consumeFeintStrike,feintStrikeOptions} from './skill-actions.mjs';
 
 const slug = item => item.slug ?? item.name.toLowerCase().replaceAll(' ', '-');
 const held = (item, hands = 1) => item?.system.equipped?.carryType === 'held' && item.system.equipped.handsHeld >= hands;
@@ -159,8 +160,10 @@ export class PF2eOgreAdapter extends PF2eCreatureAdapter {
       lastAction: { kind: reaction ? 'sweepingHook' : 'strike', hit: false, targetId: target.id, strikeId: strike.item.id },
       note: 'Concealment flat check failed. The attack action and any thrown ammunition remain spent.' };
     const variant = Math.min(ledger.attacksMade - 1, 2);
-    const options = [MANAGED_OPTION, ...this.strikeOptions(choice, ledger, strike), ...(reaction ? [`${MODULE_ID}:reaction`, ...(this.config.applyDamage ? [`${MODULE_ID}:reaction-auto-damage`] : [])] : [])];
+    const feintOptions=feintStrikeOptions(this,target,{melee:!ranged});
+    const options = [MANAGED_OPTION, ...this.strikeOptions(choice, ledger, strike),...feintOptions, ...(reaction ? [`${MODULE_ID}:reaction`, ...(this.config.applyDamage ? [`${MODULE_ID}:reaction-auto-damage`] : [])] : [])];
     const roll = await strike.variants[variant].roll({ target, options, event: rollEvent('check') });
+    if(feintOptions.length)await consumeFeintStrike(this,target);
     if (!Number.isInteger(roll?.degreeOfSuccess)) throw new Error('The Strike has no resolved result');
     if (!valid()) throw new Error('The turn changed while the Strike resolved');
     await this.recordStrikeAttempt(strike, target, ledger);

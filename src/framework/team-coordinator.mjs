@@ -29,6 +29,18 @@ function selectFocusTarget(allies,enemies,distance){return [...enemies].sort((a,
   return supportA-supportB||finite(a.hp)-finite(b.hp)||nearestA-nearestB||a.id.localeCompare(b.id);
 })[0]??null;}
 
+function selectSquishyTarget(allies,enemies,distance){return [...enemies].sort((a,b)=>{
+  const roleA=actorRole(a),roleB=actorRole(b),backlineA=['caster','ranged','support'].includes(roleA)?-1:0,backlineB=['caster','ranged','support'].includes(roleB)?-1:0;
+  const durabilityA=finite(a.hp,1)+(finite(a.ac,18)-18)*3,durabilityB=finite(b.hp,1)+(finite(b.ac,18)-18)*3;
+  const nearestA=Math.min(...allies.map(ally=>distance(ally,a))),nearestB=Math.min(...allies.map(ally=>distance(ally,b)));
+  return backlineA-backlineB||durabilityA-durabilityB||nearestA-nearestB||a.id.localeCompare(b.id);
+})[0]??null;}
+function selectControlTarget(allies,enemies,distance){return [...enemies].filter(enemy=>enemy.controlImmune!==true).sort((a,b)=>{
+  const roleA=actorRole(a),roleB=actorRole(b),priorityA=roleA==='caster'?3:roleA==='ranged'?2:1,priorityB=roleB==='caster'?3:roleB==='ranged'?2:1;
+  const nearestA=Math.min(...allies.map(ally=>distance(ally,a))),nearestB=Math.min(...allies.map(ally=>distance(ally,b)));
+  return priorityB-priorityA||finite(b.expectedDamage)-finite(a.expectedDamage)||nearestA-nearestB||a.id.localeCompare(b.id);
+})[0]??null;}
+
 function assignment(actor,objective,{role,preferredPlans,fallbackPlans=[],targetId=null,laneIndex=null,priority=0.7,winningBidId=null}={}){
   return {id:`assignment:${actor.id}:${objective.id}`,objectiveId:objective.id,objectiveLabel:objective.label,actorId:actor.id,
     role:role??'engage',preferredPlans:[...preferredPlans],fallbackPlans:[...fallbackPlans],targetId,laneIndex,priority,winningBidId,status:'active'};
@@ -61,7 +73,14 @@ export function buildTeamBoard(world,{teamId,subjectId=null,prior=null}={}){
   const ranged=allies.filter(actor=>['ranged','caster'].includes(actorRole(actor))),melee=allies.filter(actor=>actorRole(actor)==='melee');
   const rangedRatio=ranged.length/Math.max(1,allies.length),meleeRatio=melee.length/Math.max(1,allies.length),protectionRatio=allies.filter(actor=>actor.protected).length/Math.max(1,allies.length);
   const closingMelee=ranged.some(ally=>enemies.some(enemy=>actorRole(enemy)!=='ranged'&&distance(ally,enemy)<=finite(enemy.speed,25)+finite(enemy.reach,5)+5));
-  const friendlyCluster=clusterSize(allies,distance),enemyCluster=clusterSize(enemies,distance),focusTarget=selectFocusTarget(allies,enemies,distance);
+  const friendlyCluster=clusterSize(allies,distance),enemyCluster=clusterSize(enemies,distance);
+  // A losing side takes more chances against the back line. Even or winning
+  // sides do this occasionally, on a stable round cadence, so target doctrine
+  // varies without hidden information or nondeterministic plan flicker.
+  const collapseBackline=enemies.length>1&&(forceRatio<0.85||round%4===0),targetingDoctrine=collapseBackline?'collapse-backline':'focus-isolated';
+  const focusTarget=collapseBackline?selectSquishyTarget(allies,enemies,distance):selectFocusTarget(allies,enemies,distance);
+  const controlTarget=selectControlTarget(allies,enemies,distance),controller=[...allies].filter(actor=>Number.isFinite(actor.controlSkill))
+    .sort((a,b)=>finite(b.controlSkill)-finite(a.controlSkill)||finite(b.expectedDamage)-finite(a.expectedDamage)||a.id.localeCompare(b.id))[0]??null;
   const activeScenarios=[];
   const ambushers=allies.filter(actor=>actor.skulk&&!actor.ambushComplete);
   // An ambush is complete per actor, not when the first enemy reaches the line.
@@ -88,6 +107,10 @@ export function buildTeamBoard(world,{teamId,subjectId=null,prior=null}={}){
     ['avoiding','kiting','defensive'],clamp(0.7+(0.7-forceRatio)*0.35),0.96,['effective-force']));
   if(focusTarget)activeScenarios.push(scenario('focus-isolated-enemy','Focus isolated enemy','Commit enough effect to an accessible weakly supported target',
     ['aggressive','swarming','ranged'],0.62,0.58,['target-support','target-hp']));
+  if(collapseBackline&&focusTarget)activeScenarios.push(scenario('collapse-backline','Collapse the back line','Bypass durable screening when the risk is worth removing a fragile damage or support unit',
+    ['charge','aggressive','ranged'],forceRatio<0.85?0.9:0.68,forceRatio<0.85?0.84:0.61,['effective-force','target-role','target-durability']));
+  if(controller&&controlTarget)activeScenarios.push(scenario('disable-high-threat','Disable high threat','Assign one capable combatant to impede the most dangerous accessible foe',
+    ['control','charge'],0.9,0.8,['qualified-skill','target-role']));
   const revision=world.revision??round;
   for(const entry of activeScenarios){const old=prior?.activeScenarios?.find(candidate=>candidate.id===entry.id),continuity=old?0.02:0,
     firstRecognizedAt=old?.firstRecognizedAt??old?.recognizedAt??revision;
@@ -113,6 +136,9 @@ export function buildTeamBoard(world,{teamId,subjectId=null,prior=null}={}){
     if(primary.id==='opening-ambush'&&actor.skulk&&!actor.ambushComplete){
       bids=[roleBid(actor,'ambusher',{round,index,protectedPosition})];
       entry=assignment(actor,primary,{role:'ambusher',preferredPlans:['hiding'],fallbackPlans:['ranged'],targetId:focusTarget?.id,laneIndex,priority:primary.priority,winningBidId:bids[0].id});
+    }else if(actor.id===controller?.id&&controlTarget&&primary.id!=='fighting-withdrawal'){
+      bids=[roleBid(actor,'controller',{round,index,protectedPosition})];entry=assignment(actor,activeScenarios.find(item=>item.id==='disable-high-threat')??primary,
+        {role:'controller',preferredPlans:['control','charge'],fallbackPlans:['aggressive'],targetId:controlTarget.id,laneIndex,priority:0.8,winningBidId:bids[0].id});
     }else if(needsCharge&&primary.id!=='fighting-withdrawal'){
       bids=[roleBid(actor,'charge-lane',{round,index,protectedPosition})];entry=assignment(actor,chargeObjective,{role:'charge-lane',preferredPlans:['charge'],fallbackPlans:['aggressive'],targetId:focusTarget?.id,laneIndex,priority:chargeObjective.priority,winningBidId:bids[0].id});
     }else if(primary.id==='ranged-line-under-approach'&&['ranged','caster'].includes(role)){
@@ -148,7 +174,10 @@ export function buildTeamBoard(world,{teamId,subjectId=null,prior=null}={}){
     coordinationQuality:world.coordinationQuality??'disciplined',frontline:{origin:friendlyCenter&&enemyCenter?{x:(friendlyCenter.x+enemyCenter.x)/2,y:(friendlyCenter.y+enemyCenter.y)/2}:friendlyCenter,
       direction,width,friendlyDepth:nearestEnemy,enemyDepth:nearestEnemy,confidence:enemies.length?0.85:0.3},confidence:{value:confidence,trend:prior?confidence-finite(prior.confidence?.value,confidence):0,
       reasons:[`Effective force ratio ${forceRatio.toFixed(2)}`,`${components.length} formation component${components.length===1?'':'s'}`]},
-    metrics:{force,enemyForce,forceRatio,nearestEnemy,rangedRatio,meleeRatio,protectionRatio,formationComponents:components.length,friendlyCluster,enemyCluster},
+    metrics:{force,enemyForce,forceRatio,nearestEnemy,rangedRatio,meleeRatio,protectionRatio,formationComponents:components.length,friendlyCluster,enemyCluster,targetingDoctrine},
+    targetingDoctrine:{id:targetingDoctrine,targetId:focusTarget?.id??null,reason:collapseBackline?
+      (forceRatio<0.85?'Underdogs accept screening risk to remove a fragile high-output foe':'Periodic reassessment found a worthwhile back-line target'):
+      'Focus an accessible, weakly supported opponent'},
     activeScenarios,objectives:activeScenarios.slice(0,3).map(entry=>({id:entry.id,label:entry.objective,priority:entry.priority,status:'active'})),roleBids,assignments,reservations,
     engagementBudgets:targetBudget?[targetBudget]:[]};
   board.subjectAssignment=assignments.find(entry=>entry.actorId===subjectId)??null;return board;

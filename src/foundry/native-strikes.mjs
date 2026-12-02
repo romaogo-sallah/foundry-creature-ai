@@ -2,6 +2,7 @@ import { detectionFor } from './stealth-awareness.mjs';
 import { concealmentCheck } from './environment-rolls.mjs';
 import { rollEvent, MANAGED_OPTION } from './rules-context.mjs';
 import {consumeSureStrike} from './spell-attack-buffs.mjs';
+import {consumeFeintStrike,feintStrikeOptions} from './skill-actions.mjs';
 
 // The binding establishes weapon readiness/range. Every caller uses the same
 // targeted flat check, MAP, native roll, damage/IWR and Shield Block barrier.
@@ -9,8 +10,10 @@ export async function executeNativeStrike(adapter,strike,target,ledger,{canConti
   const valid=()=>canContinue()&&adapter.turnKey()===ledger.turn;
   if(!await concealmentCheck(adapter.token,target,{valid,attack:true}))return {resolved:true,lastAction:{kind:'strike',hit:false,targetId:target.id,strikeId:strike.item.id},note:'Targeting flat check failed'};
   const variant=Math.min(2,ledger.attacksMade-1),hidden=detectionFor(target,adapter.token).state!=='observed';
-  const options=[MANAGED_OPTION,'skip-handling-message',...extraOptions,...hidden?['target:condition:off-guard']:[]];
+  const feintOptions=feintStrikeOptions(adapter,target,{melee:Boolean(strike.item.isMelee)});
+  const options=[MANAGED_OPTION,'skip-handling-message',...extraOptions,...hidden?['target:condition:off-guard']:[],...feintOptions];
   const roll=await strike.variants[variant].roll({target,options,event:rollEvent('check')});
+  if(feintOptions.length)await consumeFeintStrike(adapter,target);
   if(roll)await consumeSureStrike(adapter.actor);
   if(!Number.isInteger(roll?.degreeOfSuccess)||!valid())throw new Error('The native Strike was cancelled or interrupted');
   const hit=roll.degreeOfSuccess>=2;

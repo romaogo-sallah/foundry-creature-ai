@@ -44,6 +44,22 @@ test('engagement budgets redirect excess attackers instead of assigning universa
   assert.ok(board.assignments.some(entry=>entry.role==='reserve'&&entry.targetId===null));
 });
 
+test('one best qualified controller is assigned to the highest-threat caster',()=>{
+  const actors=[actor('strong','allies',0,0,{controlSkill:14}),actor('other','allies',1,0,{controlSkill:11}),actor('brute','allies',2,0),
+    actor('tank','enemies',4,0,{hp:80,maxHp:80}),actor('mage','enemies',5,0,{role:'caster',expectedDamage:18,hp:35,maxHp:35})];
+  const board=buildTeamBoard({actors,round:1,distance},{teamId:'allies',subjectId:'strong'}),controllers=board.assignments.filter(entry=>entry.role==='controller');
+  assert.equal(controllers.length,1);assert.equal(controllers[0].actorId,'strong');assert.equal(controllers[0].targetId,'mage');
+  assert.deepEqual(controllers[0].preferredPlans,['control','charge']);
+});
+
+test('underdogs switch target doctrine from the durable screen to a fragile back-line foe',()=>{
+  const actors=[actor('a','allies',0,0,{hp:20,maxHp:20}),actor('tank','enemies',3,0,{hp:90,maxHp:90,ac:25}),
+    actor('mage','enemies',5,0,{role:'caster',hp:25,maxHp:25,ac:18,expectedDamage:18})];
+  const board=buildTeamBoard({actors,round:1,distance},{teamId:'allies',subjectId:'a'});
+  assert.equal(board.targetingDoctrine.id,'collapse-backline');assert.equal(board.targetingDoctrine.targetId,'mage');
+  assert.equal(board.assignments[0].targetId,'mage');
+});
+
 test('actor battlefield state keeps simultaneous scenarios and binds its team assignment',()=>{
   const state={actionsRemaining:3,self:{id:'archer',speed:25,reachSquares:1},enemies:[{id:'brute',distance:30,lineOfSight:true,lineOfEffect:true,
     tactics:{role:'melee',speed:25,reach:10},alliesInReach:0}],behavior:{context:{health:1,knownEnemies:1,visibleEnemies:1,rangedPrimary:true,

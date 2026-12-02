@@ -15,6 +15,7 @@ import {movingMist,vampireForm} from './vampire-state.mjs';
 import {preparedStrikeCandidates} from '../framework/strike-capability.mjs';
 import {buildTeamBoard} from '../framework/team-coordinator.mjs';
 import {escapeBattlefield} from './battlefield-exit-action.mjs';
+import {executeSkillAction,foundrySkillFacts} from './skill-actions.mjs';
 
 const ns='foundry-creature-ai';
 const attached=new WeakSet();
@@ -48,8 +49,12 @@ function foundryTeamBoard(adapter,state,context){
     const role=enemy?.tactics?.role??(actor===adapter.actor&&subjectRole?subjectRole:caster?'caster':hasRanged&&!hasMelee?'ranged':'melee'),hp=actor.hitPoints;
     const actorItems=Array.isArray(actor.items)?actor.items:actor.items?.contents??Object.values(actor.itemTypes??{}).flat();
     const skulk=actor===adapter.actor?Boolean(context.skulk):actorItems.some(item=>['sneak-attack','sneak-attack-dedication'].includes(item.slug));
-    actors.push({id:token.id,team:friendly?'friendly':'hostile',hp:hp.value,maxHp:hp.max,position:located?{x:token.document.x/canvas.grid.size,y:token.document.y/canvas.grid.size}:null,
+    const actorLevel=Number(actor.level??actor.system?.details?.level?.value??0),athletics=actor.system?.skills?.athletics?
+      actor.getStatistic?.('athletics')?.check?.mod??actor.system.skills.athletics.base:null;
+    actors.push({id:token.id,team:friendly?'friendly':'hostile',hp:hp.value,maxHp:hp.max,ac:actor.armorClass?.value??actor.system?.attributes?.ac?.value,
+      position:located?{x:token.document.x/canvas.grid.size,y:token.document.y/canvas.grid.size}:null,
       speed:enemy?.tactics?.speed??25,reach:enemy?.tactics?.reach??5,role,melee:hasMelee,ranged:hasRanged,caster,skulk,
+      controlSkill:Number.isFinite(athletics)&&athletics>=actorLevel+5?athletics:null,
       protected:token===adapter.token&&state.enemies.some(entry=>(entry.incoming?.coverBonus??entry.coverBonus??0)>0||entry.incoming?.concealed),
       expectedDamage:Math.max(4,Number(actor.level??actor.system?.details?.level?.value??1)+6),alive:true});
   }
@@ -72,6 +77,9 @@ export function behaviorConfiguration(adapter) {
   if(raw.components&&!raw.components.includes('charge-run'))raw.components=[...raw.components,'charge-run'];
   if(raw.components&&!raw.components.includes('kite-retreat'))raw.components=[...raw.components,'kite-retreat'];
   if(raw.components&&!raw.components.includes('battlefield-exit'))raw.components=[...raw.components,'battlefield-exit'];
+  if(raw.components&&!raw.components.includes('skill-actions'))raw.components=[...raw.components,'skill-actions'];
+  if(raw.components&&!raw.components.includes('control-pressure'))raw.components=[...raw.components,'control-pressure'];
+  if(raw.plans&&!raw.plans.includes('control'))raw.plans=[...raw.plans,'control'];
   if(adapter.hasSpellcasting){for(const id of ['spellcasting','spell-control','spell-damage','spell-drain','spell-support'])if(!defaults.components.includes(id))defaults.components.push(id);
     for(const id of ['spell-control','spell-damage','spell-drain','spell-support'])if(!defaults.plans.includes(id))defaults.plans.push(id);}
   if(flySpeed(adapter.actor)){defaults.components.push('flight');defaults.plans.push('aerial-hunt','aerial-engage','aerial-disengage');}
@@ -242,6 +250,7 @@ async function enrichState(adapter,state,options={}) {
     for(const move of state.moves??[]){
     await options.budget?.checkpoint();move.hideEstimates=[];move.sneakChances=[];move.sneakObservers=[];}
   }
+  state=foundrySkillFacts(adapter,state);
   state.behavior={configuration,previous:scoped(previous)&&JSON.stringify(previous.configuration)===JSON.stringify(configuration)?previous:null,context:battleContext(adapter,state,options)};
   for(const id of configuration.components) if(tacticalBehaviors.components.get(id).enrich)
     state=await tacticalBehaviors.components.get(id).enrich(state,adapter,configuration.parameters[id]??{})??state;
@@ -294,6 +303,7 @@ export function attachBehaviorSystem(adapter) {
       await escapeBattlefield(adapter.token,{requireTurn:true,announce:true});
       return {endTurn:true,retreatComplete:true,incapacitationReason:'escaped battlefield',note:'The creature left through an enabled Battlefield exit.'};
     }
+    if(choice.id?.startsWith('skill:')&&['demoralize','feint','grapple','trip','disarm'].includes(choice.kind))return executeSkillAction(adapter,choice,ledger,context);
     for(const id of configuration.components){
       const component=tacticalBehaviors.components.get(id);
       if(component.execute&&component.actionKinds?.includes(choice.kind)){

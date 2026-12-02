@@ -51,8 +51,9 @@ export async function drinkBlood(adapter,target,{valid=()=>true}={}){
  return {resolved:true,lastAction:{kind:'drinkBlood',targetId:target.id},note:`Drink Blood: Drained ${value}; restored ${restored} HP${temporary?`; ${temporary} temporary HP`:''}. Already-drained victims grant no healing.`};
 }
 export async function releaseVampireGrabs({phase,source,round=game.combat?.round}={}){
- for(const token of canvas.tokens.placeables){const ids=(token.actor?.itemTypes.effect??[]).filter(e=>{const grab=e.flags?.[ns]?.vampireGrab;if(!grab)return false;
-  const holder=canvas.tokens.get(grab.sourceTokenId);return !holder||holder.actor.hitPoints.value<=0||vampireState(holder.actor).form==='mist'||
+ for(const token of canvas.tokens.placeables){const ids=(token.actor?.itemTypes.effect??[]).filter(e=>{const grab=e.flags?.[ns]?.vampireGrab??e.flags?.[ns]?.skillGrapple;if(!grab)return false;
+  const holder=canvas.tokens.get(grab.sourceTokenId);return !holder||holder.actor.hitPoints.value<=0||e.flags?.[ns]?.vampireGrab&&vampireState(holder.actor).form==='mist'||
+   phase==='move'&&source===grab.sourceTokenId||
    phase==='end'&&source===grab.sourceTokenId&&round>=grab.expiresRound||holder.distanceTo(token,{reach:holder.actor.getReach({action:'attack'})})>holder.actor.getReach({action:'attack'});}).map(e=>e.id);
   if(ids.length)await token.actor.deleteEmbeddedDocuments('Item',ids);}
 }

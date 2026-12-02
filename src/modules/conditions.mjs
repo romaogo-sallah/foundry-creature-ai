@@ -40,7 +40,7 @@ getRulesRuntime().register('conditions',{
     installFireShield({reactions:runtime.reactions,onError:runtime.onError});
     installVampireControls({reactions:runtime.reactions,onError:runtime.onError});
     const release=options=>{if(game.users.activeGM?.id===game.user.id)void runtime.reactions.resolve(()=>releaseVampireGrabs(options)).catch(runtime.onError);};
-    Hooks.on('moveToken',()=>release());Hooks.on('pf2e.endTurn',(c,combat)=>release({phase:'end',source:c.tokenId,round:c.getFlag?.('pf2e','roundOfLastTurnEnd')??combat.round}));
+    Hooks.on('moveToken',document=>release({phase:'move',source:document.id}));Hooks.on('pf2e.endTurn',(c,combat)=>release({phase:'end',source:c.tokenId,round:c.getFlag?.('pf2e','roundOfLastTurnEnd')??combat.round}));
     await applyConditionCompatibility();const options={reactions:runtime.reactions,onError:runtime.onError,onPause:()=>runtime.pause()};
     installOngoingSpells(options);installConditionActions(options);installFascination(options);installManualConditionSpells(options);installPoisonHooks(options);installDefinedSpellEffects(options);installSpellObservations(options);
     installActionRestrictions({packageId:CORE_ID});installGreaseTerrain({packageId:CORE_ID});installGreaseLandingHooks(options);

@@ -4,14 +4,15 @@ import { seekCandidates } from './perception.mjs';
 import { preparedStrikeCandidates } from './strike-capability.mjs';
 import {withdrawalCandidates,battlefieldExitCandidates} from './withdrawal.mjs';
 import {scenarioBonus} from './caster-scenarios.mjs';
+import {skillActionCandidates} from './skill-actions.mjs';
 
 const movement = candidate => candidate.assessment?.movement;
-const attack = candidate => ['strike','eagleDive','spikeVolley','castSpell','trip','knockdown','sweepingHook'].includes(candidate.kind);
+const attack = candidate => ['strike','eagleDive','spikeVolley','castSpell','trip','grapple','disarm','feint','demoralize','knockdown','sweepingHook'].includes(candidate.kind);
 export const tacticalBehaviors = new BehaviorSystem();
 for (const [id,label,actionKinds,core] of [
   ['recovery','Recovery',['endTurn','stand','escape','retch'],true],['perception','Perception',['seek'],true],
   ['movement','Movement',['stride','step','crawl','escapeStride','scamper'],true],['strikes','Strikes',['strike'],true],
-  ['control','Combat control',['trip','knockdown','sweepingHook','gaze']],['spellcasting','Spellcasting',['castSpell','sustainSpell']],
+  ['control','Creature control abilities',['knockdown','sweepingHook','gaze']],['skill-actions','Combat skill actions',['demoralize','feint','grapple','trip','disarm']],['spellcasting','Spellcasting',['castSpell','sustainSpell']],
   ['stealth','Stealth',['hide','sneak']],['equipment','Equipment',['reload','regrip','drawMelee','drawJavelin','drawRefuse','drawSword','stow','stowSword','gripBow']],
   ['leadership','Leadership',['bellow']],['pack','Pack coordination',[]],
   ['flight','Flight',['fly']],['diving','Dive attacks',['eagleDive']],
@@ -22,6 +23,7 @@ for (const [id,label,actionKinds,core] of [
   ...(id==='perception'?{candidates:seekCandidates}:{}),
   ...(id==='strikes'?{candidates:preparedStrikeCandidates}:{}),
   ...(id==='battlefield-exit'?{candidates:battlefieldExitCandidates}:{}),
+  ...(id==='skill-actions'?{candidates:skillActionCandidates}:{}),
   ...(id==='stealth'?{candidates:(state,selection)=>['hiding','lay-low','defensive','avoiding','kiting','aerial-disengage'].includes(selection.planId)?
     [...state.sharedBehaviors?.hideCandidates??[],...state.sharedBehaviors?.sneakCandidates??[]]:[]}: {})});
 
@@ -118,6 +120,9 @@ tacticalBehaviors.registerComponent({id:'surround',label:'Coordinate a surround'
     candidate.features?.packAllies>=1?0.6:0});
 tacticalBehaviors.registerComponent({id:'assist',label:'Enable allies',kind:'policy',
   adjust:candidate=>candidate.kind==='bellow'?0.75:['trip','knockdown'].includes(candidate.kind)?0.3:0});
+tacticalBehaviors.registerComponent({id:'control-pressure',label:'Disable a high-threat foe',kind:'policy',
+  adjust:(candidate,_state,selection)=>candidate.features?.controlAction?
+    1.25+(candidate.targetId===selection.goal?.targetId?0.75:0):candidate.kind==='demoralize'||candidate.kind==='feint'?0.35:0});
 tacticalBehaviors.registerComponent({id:'withdraw',label:'Avoid immediate danger',kind:'policy',
   candidates:withdrawalCandidates});
 
@@ -163,6 +168,7 @@ const PLAN_META={aggressive:{intent:'damage',delivery:['melee','ranged','spell']
   avoiding:{intent:'survive',delivery:['movement'],posture:'disengage'},kiting:{intent:'damage',delivery:['ranged','movement'],posture:'disengage'},
   hiding:{intent:'survive',delivery:['stealth'],posture:'setup'},swarming:{intent:'control',delivery:['melee'],posture:'setup'},
   supporting:{intent:'support',delivery:['support'],posture:'setup'}};
+PLAN_META.control={intent:'control',delivery:['skill','melee'],posture:'exploit'};
 const plan=(id,label,components,score)=>tacticalBehaviors.registerPlan({id,label,components,score,...PLAN_META[id],
   ...(id==='hiding'?{requires:['stealth']}:{}),objective:(context,state,previous)=>objective(id,context,state,previous)});
 plan('aggressive','Aggressive',['pressure'],c=>({value:3+(c.immediateAttack?2:0),reason:c.immediateAttack?'A useful attack is available':'Engage known opponents'}));
@@ -202,6 +208,12 @@ plan('swarming','Swarming',['surround','pressure'],c=>(c.pack||c.melee)&&c.allie
   {value:6.5,reason:'Known allies can surround an isolated opponent'}:null);
 plan('supporting','Supporting',['assist','protection'],c=>c.supportRecipients>0?
   {value:7,reason:'Allies can benefit from a supported enabling action'}:null);
+plan('control','Martial control',['control-pressure','assist','pressure'],(c,state)=>{
+  const assigned=state.teamBoard?.subjectAssignment;
+  if(assigned?.role!=='controller'||!state.skillActions?.qualified?.athletics)return null;
+  const useful=skillActionCandidates(state,{goal:{targetId:assigned.targetId}}).some(candidate=>candidate.features?.controlAction);
+  return useful?{value:9.5,reason:'The team assigned this actor to disable a high-threat opponent with a combat maneuver'}:null;
+});
 tacticalBehaviors.registerPlan({id:'aerial-hunt',label:'Aerial hunt',requires:['flight'],components:['distance','protection'],
   intent:'damage',delivery:['flight','melee'],posture:'setup',
   score:(_context,state)=>state.flight?.hunt?{value:12,reason:state.flight.hunt.reason}:null,
@@ -214,13 +226,13 @@ for(const [id,mode,label]of [['aerial-engage',null,'Aerial engagement'],['aerial
     objective:(context,state,previous)=>objective(id,context,state,previous)});
 
 export const defaultBehaviorConfiguration = profileId => ({
-  components:['recovery','perception','movement','strikes','control','stealth','equipment',
+  components:['recovery','perception','movement','strikes','control','skill-actions','stealth','equipment',
     ...(profileId==='manticore-quill'?['volleys']:[]),
     ...(['goblin-pyro','dero-magister','spellcaster','generic'].includes(profileId)?['spellcasting']:[]),...(['ogre-boss','generic'].includes(profileId)?['leadership']:[]),
     ...['wolf','kobold-scout'].includes(profileId)?['pack']:[],
-    'pressure','advance','charge-run','kite-retreat','effective-range','protection','distance','surround','assist','withdraw','battlefield-exit',
+    'pressure','advance','charge-run','kite-retreat','effective-range','protection','distance','surround','assist','control-pressure','withdraw','battlefield-exit',
     ...['goblin-pyro','dero-magister','spellcaster','generic'].includes(profileId)?['spell-control','spell-damage','spell-drain','spell-support']:[]],
-  plans:['aggressive','ranged','defensive','avoiding','hiding','lay-low','charge','kiting','swarming','supporting','desperate',
+  plans:['aggressive','ranged','defensive','avoiding','hiding','lay-low','charge','kiting','swarming','supporting','control','desperate',
     ...['goblin-pyro','dero-magister','spellcaster','generic'].includes(profileId)?['spell-control','spell-damage','spell-drain','spell-support']:[]],
 });
 
