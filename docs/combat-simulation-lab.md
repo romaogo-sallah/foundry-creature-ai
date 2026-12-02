@@ -63,6 +63,8 @@ The planning DAG begins with a battlefield assessment. It records primary role, 
 
 The battlefield-state architecture from [the tactical scenario research](tactical-scenarios-and-battlefield-state-research-2026-11-26.md) now runs in both the lab and Foundry. Confidence-rated evidence feeds multi-label scenario hypotheses and a team board with frontline, objectives, role bids, assignments, lane reservations, and target engagement budgets. The implemented contracts, policies, and remaining scenario modules are documented in [Tactical scenario runtime](tactical-scenario-runtime.md).
 
+Live Foundry audits test the same hierarchy against PF2e execution, token deltas, spell outcomes, and region behavior that the headless lab intentionally omits. The [2026-12-02 Arena audit](battle-analysis-2026-12-02.md) records a complete 11-round caster-versus-ogre fight and identifies effect-lifecycle, Sustain, spell-completeness, and retreat-commitment gaps for the next regression scenarios.
+
 Ranged skulks use two explicit phases. Before melee pressure arrives, **Opening ambush** routes them toward cover or concealment that can support a ranged lane, performs Hide, and consumes that advantage on an off-guard attack with precision damage. Once a melee enemy can approach within roughly one turn, **Kiting** generates actual Step or Stride destinations rather than acting as a label: the destination must increase separation, retain line of sight and line of effect, and leave a ranged weapon geometrically usable. It also values cover, concealment, and escaping one-turn pursuit. A normal Stride breaks the lab's Hidden state; only supported stealth movement may preserve it.
 
 ## Scope
